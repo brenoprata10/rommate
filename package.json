@@ -4,6 +4,7 @@
 	"version": "0.1.0",
 	"type": "module",
 	"scripts": {
+		"romm:release-branch": "node scripts/romm-release-branch.mjs",
 		"tauri": "tauri"
 	},
 	"dependencies": {
@@ -18,5 +19,9 @@
 	},
 	"devDependencies": {
 		"@tauri-apps/cli": "^2"
+	},
+	"engines": {
+		"node": "26",
+		"npm": ">=11.10"
 	}
 }

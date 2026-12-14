@@ -7,8 +7,8 @@ from the `romm/frontend` Git submodule.
 ## Requirements
 
 - Git, with submodule support.
-- Node.js 24 and npm 11.10 or newer. The RomM frontend package currently
-  declares these engine requirements.
+- Node.js 26 and npm 11.10 or newer. The RomM frontend package currently
+  declares these engine requirements. The root `.nvmrc` selects Node 26.13.
 - Rust stable and Cargo, installed using
   [rustup](https://www.rust-lang.org/tools/install).
 - The platform-specific prerequisites for Tauri 2. Follow the
@@ -83,3 +83,6 @@ git -C romm status --short
 
 Do not update the submodule to upstream `master` just to get a fresh checkout.
 The Rommate branch's recorded submodule revision is the reproducible version.
+
+To base a modifiable Romm submodule branch on an official stable release, see
+[Updating the Romm submodule](docs/ROMM_SUBMODULE.md).
