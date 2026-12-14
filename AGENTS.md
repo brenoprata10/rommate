@@ -16,6 +16,8 @@ git -C romm status --short
 ```
 
 Treat existing changes as user work. Do not discard or overwrite them.
+When running shell commands, use their quiet mode whenever available to keep
+output concise; retain errors and diagnostics needed to verify the result.
 
 ## Where to make changes
 
