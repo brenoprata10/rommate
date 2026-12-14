@@ -1,4 +1,5 @@
 use axum::{
+    extract::DefaultBodyLimit,
     routing::{any, get, post},
     Router,
 };
@@ -30,6 +31,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::proxy::{get_target, proxy, set_target, ProxyAppState};
 
+const MAX_PROXY_REQUEST_BODY_BYTES: usize = 512 * 1024 * 1024;
+
 mod commands;
 mod dtos;
 mod enums;
@@ -57,6 +60,7 @@ pub fn run() {
                     .route("/api/target", post(set_target))
                     .route("/api/target", get(get_target))
                     .route("/{*rest}", any(proxy))
+                    .layer(DefaultBodyLimit::max(MAX_PROXY_REQUEST_BODY_BYTES))
                     .with_state(proxy_state);
 
                 let listener = tokio::net::TcpListener::bind("0.0.0.0:5080").await.unwrap();
