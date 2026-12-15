@@ -1,7 +1,7 @@
 use reqwest::{self, multipart::Form, RequestBuilder};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
-use crate::{enums::error::Error, store::get_store_value};
+use crate::{enums::error::Error, proxy::ProxyAppState};
 
 pub struct RommHttp {}
 
@@ -11,30 +11,10 @@ impl RommHttp {
         url: &str,
         method: reqwest::Method,
     ) -> Result<RequestBuilder, Error> {
-        let stored_url = match get_store_value(app_handle, "romm_url") {
-            Ok(Some(stored_url)) => Ok(stored_url),
-            Ok(None) | Err(_) => Err(Error::RommUrlNotSet()),
-        }?;
-        let romm_url = stored_url.as_str().unwrap();
-
-        let romm_session =
-            get_store_value(app_handle, "romm_session")?.ok_or(Error::InvalidCredentials())?;
-        let romm_csrftoken =
-            get_store_value(app_handle, "romm_csrftoken")?.ok_or(Error::InvalidCredentials())?;
-
-        let client = reqwest::Client::builder().build()?;
-
-        let mut request = client.request(method, format!("{}{}", romm_url, url));
-
-        let cookie_value = format!(
-            "romm_session={}; romm_csrftoken={}",
-            romm_session.as_str().unwrap(),
-            romm_csrftoken.as_str().unwrap()
-        );
-        request = request.header("Cookie", cookie_value);
-        request = request.header("x-csrftoken", romm_csrftoken.as_str().unwrap());
-
-        Ok(request)
+        let proxy = app_handle
+            .try_state::<ProxyAppState>()
+            .ok_or(Error::RommUrlNotSet())?;
+        proxy.request(url, method)?.ok_or(Error::RommUrlNotSet())
     }
 
     pub fn request_multipart(

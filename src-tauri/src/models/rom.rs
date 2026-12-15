@@ -21,7 +21,7 @@ pub struct Rom {
     platform_id: u16,
     platform_slug: String,
     pub platform_fs_slug: String,
-    platform_custom_name: String,
+    platform_custom_name: Option<String>,
     platform_display_name: String,
     pub fs_name: String,
     fs_name_no_tags: String,
@@ -29,7 +29,7 @@ pub struct Rom {
     fs_extension: String,
     fs_path: String,
     pub fs_size_bytes: u64,
-    pub name: String,
+    pub name: Option<String>,
     slug: Option<String>,
     summary: Option<String>,
     alternative_names: Vec<String>,
@@ -39,15 +39,15 @@ pub struct Rom {
     ss_metadata: Option<ScreenScrapperMetadata>,
     launchbox_metadata: Option<LaunchBoxMetadata>,
     hasheous_metadata: Option<HasheousMetadata>,
-    path_cover_small: String,
-    path_cover_large: String,
+    path_cover_small: Option<String>,
+    path_cover_large: Option<String>,
     url_cover: Option<String>,
     has_manual: bool,
     path_manual: Option<String>,
     url_manual: Option<String>,
     is_unidentified: bool,
     is_identified: bool,
-    revision: String,
+    revision: Option<String>,
     regions: Vec<String>,
     languages: Vec<String>,
     tags: Vec<String>,
@@ -255,4 +255,111 @@ pub struct RomMetadatum {
     age_ratings: Vec<String>,
     first_release_date: Option<u64>,
     average_rating: Option<f32>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Rom;
+
+    #[test]
+    fn rom_deserializes_nullable_display_fields() {
+        let rom = serde_json::from_str::<Rom>(
+            r#"{
+            "id": 7,
+            "igdb_id": null,
+            "sgdb_id": null,
+            "moby_id": null,
+            "ss_id": null,
+            "ra_id": null,
+            "launchbox_id": null,
+            "hasheous_id": null,
+            "tgdb_id": null,
+            "platform_id": 1,
+            "platform_slug": "psp",
+            "platform_fs_slug": "psp",
+            "platform_custom_name": null,
+            "platform_display_name": "PSP",
+            "fs_name": "game.iso",
+            "fs_name_no_tags": "game",
+            "fs_name_no_ext": "game",
+            "fs_extension": "iso",
+            "fs_path": "",
+            "fs_size_bytes": 2048,
+            "name": null,
+            "slug": null,
+            "summary": null,
+            "alternative_names": [],
+            "youtube_video_id": null,
+            "metadatum": {
+                "rom_id": 7,
+                "genres": [],
+                "franchises": [],
+                "collections": [],
+                "companies": [],
+                "game_modes": [],
+                "age_ratings": [],
+                "first_release_date": null,
+                "average_rating": null
+            },
+            "igdb_metadata": null,
+            "ss_metadata": null,
+            "launchbox_metadata": null,
+            "hasheous_metadata": null,
+            "path_cover_small": null,
+            "path_cover_large": null,
+            "url_cover": null,
+            "has_manual": false,
+            "path_manual": null,
+            "url_manual": null,
+            "is_unidentified": true,
+            "is_identified": false,
+            "revision": null,
+            "regions": [],
+            "languages": [],
+            "tags": [],
+            "crc_hash": null,
+            "md5_hash": null,
+            "sha1_hash": null,
+            "multi": null,
+            "files": [],
+            "full_path": "psp/game.iso",
+            "created_at": "2025-01-01T00:00:00Z",
+            "updated_at": "2025-01-01T00:00:00Z",
+            "missing_from_fs": false,
+            "merged_ra_metadata": null,
+            "merged_screenshots": null,
+            "siblings": null,
+            "rom_user": {
+                "id": 1,
+                "user_id": 1,
+                "rom_id": 7,
+                "created_at": "2025-01-01T00:00:00Z",
+                "updated_at": "2025-01-01T00:00:00Z",
+                "last_played": null,
+                "note_raw_markdown": null,
+                "note_is_public": null,
+                "is_main_sibling": false,
+                "backlogged": false,
+                "now_playing": false,
+                "hidden": false,
+                "rating": 0,
+                "difficulty": 0,
+                "completion": 0,
+                "status": null
+            },
+            "user_saves": null,
+            "user_states": null,
+            "user_screenshots": null,
+            "all_user_notes": null,
+            "user_collections": null
+        }"#,
+        )
+        .unwrap();
+
+        assert_eq!(rom.name, None);
+        assert_eq!(rom.platform_custom_name, None);
+        assert_eq!(rom.path_cover_small, None);
+        assert_eq!(rom.path_cover_large, None);
+        assert_eq!(rom.revision, None);
+    }
 }

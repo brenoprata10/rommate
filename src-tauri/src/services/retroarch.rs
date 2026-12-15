@@ -45,6 +45,25 @@ pub enum RetroarchRunner {
     NativeMacOs,
 }
 
+impl RetroarchRunner {
+    pub fn current() -> Result<Self, Error> {
+        #[cfg(target_os = "linux")]
+        {
+            return Ok(Self::FlatpakLinux);
+        }
+        #[cfg(target_os = "windows")]
+        {
+            return Ok(Self::NativeWindows);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            return Ok(Self::NativeMacOs);
+        }
+        #[allow(unreachable_code)]
+        Err(Error::OSUnsupported())
+    }
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all(serialize = "camelCase"))]
 pub struct RetroarchService {

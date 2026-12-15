@@ -226,7 +226,14 @@ impl RomService {
         // Create directory path if it does not exist
         create_dir_all(&file_directory)?;
 
-        let response = RommHttp::get(app_handle, &file_url)?.send().await?;
+        let response = RommHttp::get(app_handle, &file_url)?
+            .send()
+            .await?
+            .error_for_status()?;
+        let content_length = response
+            .content_length()
+            .filter(|length| *length > 0)
+            .unwrap_or(content_length);
 
         let mut app_state = state.lock().unwrap();
         let cancellation_token = CancellationToken::new();

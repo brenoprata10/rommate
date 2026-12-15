@@ -11,7 +11,6 @@ use commands::asset::command_get_asset;
 use commands::collection::command_get_collections;
 use commands::downloader::{command_cancel_download, command_download_rom};
 use commands::file::{command_is_file_downloaded, command_open_download_directory};
-use commands::login::login;
 use commands::platform::command_get_platforms;
 use commands::process::command_restart_app;
 use commands::retroarch::command_play_retroarch_game;
@@ -25,8 +24,6 @@ use commands::rom_save::{
 use commands::stat::command_get_stats;
 use commands::suggestion_section::command_get_sections;
 use commands::user::{command_get_logged_in_user, command_get_users};
-use std::sync::Arc;
-use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 
 use crate::proxy::{get_target, proxy, set_target, ProxyAppState};
@@ -40,7 +37,6 @@ mod models;
 mod proxy;
 mod romm;
 mod services;
-mod store;
 
 pub struct AppState {
     pub downloads: HashMap<String, CancellationToken>,
@@ -48,14 +44,22 @@ pub struct AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let proxy_state = ProxyAppState {
-        target: Arc::new(RwLock::new("".to_string())),
-        client: reqwest::Client::new(),
-    };
+    let proxy_state = ProxyAppState::new();
 
     tauri::Builder::default()
-        .setup(|_app| {
-            tauri::async_runtime::spawn(async {
+        .manage(proxy_state.clone())
+        .setup(move |_app| {
+            let listener = std::net::TcpListener::bind("0.0.0.0:5080")?;
+            listener.set_nonblocking(true)?;
+            let proxy_state = proxy_state.clone();
+            tauri::async_runtime::spawn(async move {
+                let listener = match tokio::net::TcpListener::from_std(listener) {
+                    Ok(listener) => listener,
+                    Err(error) => {
+                        eprintln!("Could not initialize the local proxy listener: {error}");
+                        return;
+                    }
+                };
                 let proxy_app = Router::new()
                     .route("/api/target", post(set_target))
                     .route("/api/target", get(get_target))
@@ -63,7 +67,6 @@ pub fn run() {
                     .layer(DefaultBodyLimit::max(MAX_PROXY_REQUEST_BODY_BYTES))
                     .with_state(proxy_state);
 
-                let listener = tokio::net::TcpListener::bind("0.0.0.0:5080").await.unwrap();
                 let _ = axum::serve(listener, proxy_app).await;
             });
             Ok(())
@@ -79,7 +82,6 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_store::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
-            login,
             command_get_users,
             command_get_logged_in_user,
             command_get_roms,

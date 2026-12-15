@@ -25,4 +25,7 @@ pub enum DownloadEvent {
     Cancelled {
         id: String,
     },
+    Failed {
+        id: String,
+    },
 }
