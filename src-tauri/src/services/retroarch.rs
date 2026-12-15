@@ -1,5 +1,8 @@
-use std::fs::{create_dir_all, File};
-use std::io::Write;
+use std::{
+    fs::{create_dir_all, read_to_string, File},
+    io::Write,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
@@ -19,6 +22,7 @@ pub enum RetroarchCore {
     Bsnes,
     Citra,
     Dolphin,
+    Flycast,
     GenesisPlusGx,
     GenesisPlusGxWide,
     Pcsx,
@@ -109,6 +113,7 @@ impl RetroarchService {
                     RetroarchCore::Bsnes => "bsnes_libretro.so",
                     RetroarchCore::Citra => "citra_libretro.so",
                     RetroarchCore::Dolphin => "dolphin_libretro.so",
+                    RetroarchCore::Flycast => "flycast_libretro.so",
                     RetroarchCore::GenesisPlusGx => "genesis_plus_gx_libretro.so",
                     RetroarchCore::GenesisPlusGxWide => "genesis_plus_gx_wide_libretro.so",
                     RetroarchCore::Pcsx => "pcsx_rearmed_libretro.so",
@@ -142,6 +147,7 @@ impl RetroarchService {
                     RetroarchCore::Bsnes => "bsnes_libretro.so",
                     RetroarchCore::Citra => "citra_libretro.so",
                     RetroarchCore::Dolphin => "dolphin_libretro.so",
+                    RetroarchCore::Flycast => "flycast_libretro.so",
                     RetroarchCore::GenesisPlusGx => "genesis_plus_gx_libretro.so",
                     RetroarchCore::GenesisPlusGxWide => "genesis_plus_gx_wide_libretro.so",
                     RetroarchCore::Pcsx => "pcsx_rearmed_libretro.so",
@@ -175,6 +181,7 @@ impl RetroarchService {
                     RetroarchCore::Bsnes => "bsnes_libretro.dll",
                     RetroarchCore::Citra => "citra_libretro.dll",
                     RetroarchCore::Dolphin => "dolphin_libretro.dll",
+                    RetroarchCore::Flycast => "flycast_libretro.dll",
                     RetroarchCore::GenesisPlusGx => "genesis_plus_gx_libretro.dll",
                     RetroarchCore::GenesisPlusGxWide => "genesis_plus_gx_wide_libretro.dll",
                     RetroarchCore::Pcsx => "pcsx_rearmed_libretro.dll",
@@ -208,6 +215,7 @@ impl RetroarchService {
                     RetroarchCore::Bsnes => "bsnes_libretro.dylib",
                     RetroarchCore::Citra => "citra_libretro.dylib",
                     RetroarchCore::Dolphin => "dolphin_libretro.dylib",
+                    RetroarchCore::Flycast => "flycast_libretro.dylib",
                     RetroarchCore::GenesisPlusGx => "genesis_plus_gx_libretro.dylib",
                     RetroarchCore::GenesisPlusGxWide => "genesis_plus_gx_wide_libretro.dylib",
                     RetroarchCore::Pcsx => "pcsx_rearmed_libretro.dylib",
@@ -227,6 +235,43 @@ impl RetroarchService {
                 core,
             },
         }
+    }
+
+    fn config_directory(&self) -> PathBuf {
+        if let Some(relative_path) = self.config_path.strip_prefix("$HOME/") {
+            return dirs::home_dir().unwrap_or_default().join(relative_path);
+        }
+
+        PathBuf::from(self.config_path)
+    }
+
+    fn core_directory(&self) -> PathBuf {
+        let config_directory = self.config_directory();
+        let config_contents = read_to_string(config_directory.join("retroarch.cfg")).ok();
+        resolve_core_directory(
+            &config_directory,
+            self.cores_path,
+            config_contents.as_deref(),
+            dirs::home_dir().as_deref(),
+        )
+    }
+
+    fn emulator_executable(&self) -> PathBuf {
+        match self.runner {
+            RetroarchRunner::FlatpakLinux => PathBuf::from("flatpak"),
+            RetroarchRunner::NativeWindows => Path::new(self.config_path).join("retroarch.exe"),
+            RetroarchRunner::NativeMacOs => {
+                PathBuf::from("/Applications/RetroArch.app/Contents/MacOS/RetroArch")
+            }
+            RetroarchRunner::NativeLinux => PathBuf::from("retroarch"),
+        }
+    }
+
+    fn check_core_installed(&self) -> Result<(), Error> {
+        require_core_installed(
+            self.core_directory().join(self.core_filename).is_file(),
+            &self.core,
+        )
     }
 
     async fn create_config_file(&self) -> Result<(), Error> {
@@ -296,6 +341,8 @@ impl RetroarchService {
     }
 
     pub async fn play(&self, app_handle: &AppHandle) -> Result<(), Error> {
+        self.check_core_installed()?;
+        let executable = self.emulator_executable();
         self.create_config_file().await?;
 
         create_dir_all(DownloaderService::get_rom_save_dir(
@@ -315,8 +362,9 @@ impl RetroarchService {
 
         let download_dir = DownloaderService::get_roms_download_path()?;
         let shell = app_handle.shell();
+        let executable = executable.to_string_lossy().to_string();
         let command = match self.runner {
-            RetroarchRunner::FlatpakLinux => Ok(shell.command("flatpak").args([
+            RetroarchRunner::FlatpakLinux => shell.command(&executable).args([
                 "run",
                 "org.libretro.RetroArch",
                 "--fullscreen",
@@ -325,44 +373,157 @@ impl RetroarchService {
                 "-L",
                 self.core_filename,
                 format!("{download_dir}{}", self.rom_path).as_str(),
-            ])),
-            RetroarchRunner::NativeWindows => Ok(shell
-                .command(format!("{}\\retroarch.exe", self.config_path))
-                .args([
-                    "--fullscreen",
-                    "--appendconfig",
-                    &self.rommate_config_path,
-                    "-L",
-                    self.core_filename,
-                    format!("{download_dir}{}", self.rom_path.replace("/", "\\")).as_str(),
-                ])),
-            RetroarchRunner::NativeMacOs => Ok(shell
-                .command("/Applications/RetroArch.app/Contents/MacOS/RetroArch")
-                .args([
+            ]),
+            RetroarchRunner::NativeWindows => shell.command(&executable).args([
+                "--fullscreen",
+                "--appendconfig",
+                &self.rommate_config_path,
+                "-L",
+                self.core_filename,
+                format!("{download_dir}{}", self.rom_path.replace("/", "\\")).as_str(),
+            ]),
+            RetroarchRunner::NativeMacOs | RetroarchRunner::NativeLinux => {
+                shell.command(&executable).args([
                     "--fullscreen",
                     "--appendconfig",
                     &self.rommate_config_path,
                     "-L",
                     self.core_filename,
                     format!("{download_dir}{}", self.rom_path).as_str(),
-                ])),
-            _ => Err(Error::InternalServer("Runner not supported.".to_string())),
-        }?;
+                ])
+            }
+        };
 
         let output = match command.output().await {
             Ok(output) => Ok(output),
             Err(e) => Err(Error::InternalServer(e.to_string())),
         }?;
 
-        println!(
-            "{:?} - {:?}",
-            String::from_utf8(output.stdout),
-            String::from_utf8(output.stderr)
-        );
+        if !output.status.success() {
+            return Err(Error::RetroarchLaunchFailed);
+        }
 
         println!("Trying to upload save...");
         RetroarchService::upload_local_save_file(app_handle, self.rom_id).await?;
 
         Ok(())
+    }
+}
+
+fn require_core_installed(installed: bool, core: &RetroarchCore) -> Result<(), Error> {
+    if installed {
+        Ok(())
+    } else {
+        Err(Error::RetroarchCoreMissing(format!("{core:?}")))
+    }
+}
+
+fn resolve_core_directory(
+    config_directory: &Path,
+    default_core_directory: &str,
+    config_contents: Option<&str>,
+    home_directory: Option<&Path>,
+) -> PathBuf {
+    let configured_directory = config_contents.and_then(|contents| {
+        contents.lines().find_map(|line| {
+            let (key, value) = line.split_once('=')?;
+            if key.trim() != "libretro_directory" {
+                return None;
+            }
+
+            let value = value.trim().trim_matches('"').trim();
+            (!value.is_empty()).then_some(value)
+        })
+    });
+
+    let Some(directory) = configured_directory else {
+        return config_directory.join(default_core_directory.trim_start_matches(['/', '\\']));
+    };
+
+    let home_relative = directory
+        .strip_prefix("$HOME/")
+        .or_else(|| directory.strip_prefix("~/"));
+    if let Some(relative_path) = home_relative {
+        return home_directory
+            .unwrap_or_else(|| Path::new(""))
+            .join(relative_path);
+    }
+    if directory == "$HOME" || directory == "~" {
+        return home_directory
+            .unwrap_or_else(|| Path::new(""))
+            .to_path_buf();
+    }
+
+    let path = PathBuf::from(directory);
+    if path.is_absolute() {
+        path
+    } else {
+        config_directory.join(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use tempfile::tempdir;
+
+    use super::{require_core_installed, resolve_core_directory, RetroarchCore};
+
+    #[test]
+    fn uses_the_core_directory_from_retroarch_config() {
+        let temporary_directory = tempdir().unwrap();
+        let config_directory = temporary_directory.path().join("config");
+        let configured_directory = temporary_directory.path().join("custom-cores");
+        let config_contents = format!(
+            "libretro_directory = \"{}\"",
+            configured_directory.display()
+        );
+
+        assert_eq!(
+            resolve_core_directory(
+                &config_directory,
+                "/cores",
+                Some(&config_contents),
+                Some(temporary_directory.path()),
+            ),
+            configured_directory
+        );
+    }
+
+    #[test]
+    fn expands_home_paths_from_retroarch_config() {
+        let temporary_directory = tempdir().unwrap();
+        let config_directory = temporary_directory.path().join("config");
+
+        assert_eq!(
+            resolve_core_directory(
+                &config_directory,
+                "/cores",
+                Some("libretro_directory = \"$HOME/custom-cores\""),
+                Some(temporary_directory.path()),
+            ),
+            temporary_directory.path().join("custom-cores")
+        );
+    }
+
+    #[test]
+    fn uses_the_default_core_directory_when_unconfigured() {
+        let config_directory = Path::new("/user/retroarch");
+
+        assert_eq!(
+            resolve_core_directory(config_directory, "/cores", None, None),
+            config_directory.join("cores")
+        );
+    }
+
+    #[test]
+    fn reports_the_selected_core_when_it_is_missing() {
+        assert!(matches!(
+            require_core_installed(false, &RetroarchCore::Flycast),
+            Err(crate::enums::error::Error::RetroarchCoreMissing(core))
+                if core == "Flycast"
+        ));
+        assert!(require_core_installed(true, &RetroarchCore::Flycast).is_ok());
     }
 }
