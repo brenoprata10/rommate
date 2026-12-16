@@ -8,28 +8,29 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tauri_plugin_shell::ShellExt;
 
-use crate::services::file::FileService;
-use crate::{
-    dtos::save_sync::SaveSyncKind,
-    enums::error::Error,
-    services::{downloader::DownloaderService, rom::RomService, rom_save::RomSaveService},
-};
+use crate::{enums::error::Error, services::downloader::DownloaderService};
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum RetroarchCore {
+    #[serde(rename = "bsnes_hd_beta")]
     BsnesHdBeta,
     Bsnes,
     Citra,
     Dolphin,
     Flycast,
+    #[serde(rename = "genesis_plus_gx")]
     GenesisPlusGx,
+    #[serde(rename = "genesis_plus_gx_wide")]
     GenesisPlusGxWide,
+    #[serde(rename = "pcsx_rearmed")]
     Pcsx,
     Melonds,
     Melondsds,
     Mgba,
+    #[serde(rename = "mupen64plus_next")]
     Mupen64plusNext,
+    #[serde(rename = "parallel_n64")]
     ParallelN64,
     Ppsspp,
     Snes9x,
@@ -303,43 +304,6 @@ impl RetroarchService {
         Ok(())
     }
 
-    pub async fn upload_local_save_file(app_handle: &AppHandle, rom_id: i32) -> Result<(), Error> {
-        let rom = RomService::get_rom_by_id(app_handle, rom_id).await?;
-
-        let local_save_file = FileService::open_by_stem(
-            &rom.fs_name_no_ext,
-            ".srm",
-            &DownloaderService::get_rom_save_dir(&rom.platform_fs_slug)?,
-        )
-        .await
-        .ok();
-
-        if let Some(local_save_file) = local_save_file {
-            let local_save_screenshot = FileService::open_by_stem(
-                &rom.fs_name_no_ext,
-                ".png",
-                &DownloaderService::get_rom_state_dir(&rom.platform_fs_slug)?,
-            )
-            .await
-            .ok();
-
-            RomSaveService::upload_save_file(
-                app_handle,
-                rom_id,
-                local_save_file,
-                local_save_screenshot,
-            )
-            .await?;
-
-            println!("uploaded successfully");
-
-            return Ok(());
-        }
-
-        println!("Could not find save file: {}", &rom.fs_name_no_ext);
-        Ok(())
-    }
-
     pub async fn play(&self, app_handle: &AppHandle) -> Result<(), Error> {
         self.check_core_installed()?;
         let executable = self.emulator_executable();
@@ -351,14 +315,6 @@ impl RetroarchService {
         create_dir_all(DownloaderService::get_rom_state_dir(
             &self.rom_platform_path,
         )?)?;
-
-        if let SaveSyncKind::MissingLocalFile =
-            RomSaveService::check_save_sync(app_handle, self.rom_id)
-                .await?
-                .kind
-        {
-            RomSaveService::download_most_recent_save_file(app_handle, self.rom_id).await?
-        };
 
         let download_dir = DownloaderService::get_roms_download_path()?;
         let shell = app_handle.shell();
@@ -394,17 +350,10 @@ impl RetroarchService {
             }
         };
 
-        let output = match command.output().await {
-            Ok(output) => Ok(output),
-            Err(e) => Err(Error::InternalServer(e.to_string())),
-        }?;
-
-        if !output.status.success() {
-            return Err(Error::RetroarchLaunchFailed);
-        }
-
-        println!("Trying to upload save...");
-        RetroarchService::upload_local_save_file(app_handle, self.rom_id).await?;
+        command
+            .output()
+            .await
+            .map_err(|error| Error::InternalServer(error.to_string()))?;
 
         Ok(())
     }
@@ -525,5 +474,25 @@ mod tests {
                 if core == "Flycast"
         ));
         assert!(require_core_installed(true, &RetroarchCore::Flycast).is_ok());
+    }
+
+    #[test]
+    fn serializes_and_deserializes_canonical_libretro_core_ids() {
+        let cores = [
+            ("bsnes_hd_beta", RetroarchCore::BsnesHdBeta),
+            ("genesis_plus_gx", RetroarchCore::GenesisPlusGx),
+            ("genesis_plus_gx_wide", RetroarchCore::GenesisPlusGxWide),
+            ("pcsx_rearmed", RetroarchCore::Pcsx),
+            ("mupen64plus_next", RetroarchCore::Mupen64plusNext),
+            ("parallel_n64", RetroarchCore::ParallelN64),
+        ];
+
+        for (id, core) in cores {
+            assert_eq!(
+                serde_json::from_str::<RetroarchCore>(&format!("\"{id}\"")).unwrap(),
+                core
+            );
+            assert_eq!(serde_json::to_string(&core).unwrap(), format!("\"{id}\""));
+        }
     }
 }

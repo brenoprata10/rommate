@@ -19,7 +19,7 @@ use commands::rom::{
     command_get_roms, command_get_roms_by_collection_id, command_get_roms_by_platform_id,
 };
 use commands::rom_save::{
-    command_check_save_sync, command_download_most_recent_save_file, command_upload_local_save_file,
+    command_delete_local_save_file, command_read_local_save_file, command_write_local_save_file,
 };
 use commands::stat::command_get_stats;
 use commands::suggestion_section::command_get_sections;
@@ -31,7 +31,6 @@ use crate::proxy::{get_target, proxy, set_target, ProxyAppState};
 const MAX_PROXY_REQUEST_BODY_BYTES: usize = 512 * 1024 * 1024;
 
 mod commands;
-mod dtos;
 mod enums;
 mod models;
 mod proxy;
@@ -99,11 +98,11 @@ pub fn run() {
             command_open_download_directory,
             command_restart_app,
             command_play_retroarch_game,
+            command_read_local_save_file,
+            command_write_local_save_file,
+            command_delete_local_save_file,
             command_get_stats,
             command_get_sections,
-            command_check_save_sync,
-            command_download_most_recent_save_file,
-            command_upload_local_save_file
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

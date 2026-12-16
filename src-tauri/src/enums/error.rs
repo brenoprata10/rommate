@@ -22,8 +22,6 @@ pub enum Error {
     DownloadCancelled(String),
     #[error("RetroArch core is missing: {0}")]
     RetroarchCoreMissing(String),
-    #[error("RetroArch failed to launch the game.")]
-    RetroarchLaunchFailed,
     #[error("OS operation not supported")]
     OSUnsupported(),
 }
@@ -42,7 +40,6 @@ enum ErrorKind {
     Serde(String),
     DownloadCancelled(String),
     RetroarchCoreMissing { core: String },
-    RetroarchLaunchFailed,
     OSUnsupported,
 }
 
@@ -76,7 +73,6 @@ impl serde::Serialize for Error {
             Self::RetroarchCoreMissing(core) => {
                 ErrorKind::RetroarchCoreMissing { core: core.clone() }
             }
-            Self::RetroarchLaunchFailed => ErrorKind::RetroarchLaunchFailed,
             Self::OSUnsupported() => ErrorKind::OSUnsupported,
         };
         error_kind.serialize(serializer)

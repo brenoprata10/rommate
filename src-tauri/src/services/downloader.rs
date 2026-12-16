@@ -1,13 +1,11 @@
 use futures_util::StreamExt;
-use reqwest::{RequestBuilder, Response};
+use reqwest::Response;
 use std::{
-    fs::{create_dir_all, remove_file},
-    io::Write,
+    fs::remove_file,
     sync::Mutex,
     time::{Duration, Instant},
 };
 use tauri::{ipc::Channel, State};
-use tempfile::tempfile;
 use tokio::{fs::File, io::AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
@@ -21,29 +19,6 @@ pub struct DownloaderService {}
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
 impl DownloaderService {
-    pub async fn file(
-        request: RequestBuilder,
-        file_name: String,
-        directory: String,
-    ) -> Result<(), Error> {
-        // Create directories path if it does not exist
-        create_dir_all(&directory)?;
-
-        let mut file = std::fs::File::create(format!("{directory}/{file_name}"))?;
-        let bytes = request.send().await?.bytes().await?;
-        file.write_all(&bytes)?;
-
-        Ok(())
-    }
-
-    pub async fn temporary_file(request: RequestBuilder) -> Result<std::fs::File, Error> {
-        let mut file = tempfile()?;
-        let bytes = request.send().await?.bytes().await?;
-        file.write_all(&bytes)?;
-
-        Ok(file)
-    }
-
     pub async fn with_stream(
         id: String,
         response: Response,
