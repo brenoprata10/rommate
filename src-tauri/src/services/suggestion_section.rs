@@ -269,7 +269,13 @@ impl SuggestionSectionService {
             .items
             .choose(&mut rand::rng())
             .unwrap_or(default_rom);
-        let title = format!("Because you played {}", selected_rom.name);
+        let title = format!(
+            "Because you played {}",
+            selected_rom
+                .name
+                .as_deref()
+                .unwrap_or(selected_rom.fs_name_no_ext.as_str())
+        );
 
         let related_roms = Self::get_section_items(|pagination| {
             RomService::get_roms_by_genres(
@@ -308,7 +314,13 @@ impl SuggestionSectionService {
         let selected_rom = favorite_roms
             .choose(&mut rand::rng())
             .unwrap_or(default_rom);
-        let title = format!("Because you liked {}", selected_rom.name);
+        let title = format!(
+            "Because you liked {}",
+            selected_rom
+                .name
+                .as_deref()
+                .unwrap_or(selected_rom.fs_name_no_ext.as_str())
+        );
 
         let related_roms = Self::get_section_items(|pagination| {
             RomService::get_roms_by_genres(

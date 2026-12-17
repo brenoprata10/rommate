@@ -1,31 +1,33 @@
 use tauri::AppHandle;
 
 use crate::{
-    dtos::save_sync::SaveSync,
     enums::error::Error,
-    services::{retroarch::RetroarchService, rom_save::RomSaveService},
+    services::rom_save::{LocalSaveFile, RomSaveService},
 };
 
 #[tauri::command]
-pub async fn command_check_save_sync(
+pub async fn command_read_local_save_file(
     app_handle: AppHandle,
     rom_id: i32,
-) -> Result<SaveSync, Error> {
-    RomSaveService::check_save_sync(&app_handle, rom_id).await
+) -> Result<Option<LocalSaveFile>, Error> {
+    RomSaveService::read_local_save_file(&app_handle, rom_id).await
 }
 
 #[tauri::command]
-pub async fn command_download_most_recent_save_file(
+pub async fn command_write_local_save_file(
     app_handle: AppHandle,
     rom_id: i32,
+    extension: String,
+    bytes: Vec<u8>,
 ) -> Result<(), Error> {
-    RomSaveService::download_most_recent_save_file(&app_handle, rom_id).await
+    RomSaveService::write_local_save_file(&app_handle, rom_id, &extension, &bytes).await
 }
 
 #[tauri::command]
-pub async fn command_upload_local_save_file(
+pub async fn command_delete_local_save_file(
     app_handle: AppHandle,
     rom_id: i32,
+    extension: String,
 ) -> Result<(), Error> {
-    RetroarchService::upload_local_save_file(&app_handle, rom_id).await
+    RomSaveService::delete_local_save_file(&app_handle, rom_id, &extension).await
 }

@@ -1,173 +1,106 @@
-use reqwest::multipart;
-use std::fs::File;
-use std::io::Read;
-use std::path::PathBuf;
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use std::{fs, io::Write, path::PathBuf};
 use tauri::AppHandle;
-use tokio::join;
 
 use crate::{
-    dtos::save_sync::{FileConflictInfo, SaveSync, SaveSyncKind},
     enums::error::Error,
-    models::rom::{Rom, RomUserSave},
-    romm::romm_http::RommHttp,
     services::{downloader::DownloaderService, file::FileService, rom::RomService},
 };
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalSaveFile {
+    pub file_name: String,
+    pub bytes: Vec<u8>,
+    pub updated_at: DateTime<Utc>,
+    pub screenshot_bytes: Option<Vec<u8>>,
+}
 
 pub struct RomSaveService {}
 
 impl RomSaveService {
-    pub async fn get_rom_saves(
+    pub async fn read_local_save_file(
         app_handle: &AppHandle,
         rom_id: i32,
-    ) -> Result<Vec<RomUserSave>, Error> {
-        let response = RommHttp::get(app_handle, &format!("/api/saves?rom_id={}", rom_id))?
-            .send()
-            .await?;
-
-        let saves = response.json::<Vec<RomUserSave>>().await?;
-
-        Ok(saves)
-    }
-
-    pub async fn get_most_recent_rom_save(
-        app_handle: &AppHandle,
-        rom_id: i32,
-    ) -> Result<RomUserSave, Error> {
-        let mut rom_saves = RomSaveService::get_rom_saves(app_handle, rom_id).await?;
-        rom_saves.sort_by_key(|save| save.updated_at);
-
-        let latest_save = rom_saves
-            .into_iter()
-            .last()
-            .ok_or(Error::NotFound("No saves were returned".to_string()))?;
-
-        Ok(latest_save)
-    }
-
-    pub async fn download_most_recent_save_file(
-        app_handle: &AppHandle,
-        rom_id: i32,
-    ) -> Result<(), Error> {
+    ) -> Result<Option<LocalSaveFile>, Error> {
         let rom = RomService::get_rom_by_id(app_handle, rom_id).await?;
-        let latest_save = RomSaveService::get_most_recent_rom_save(app_handle, rom_id).await?;
-        let file_url = format!("/api/saves/{}/content", latest_save.id);
-        let directory = DownloaderService::get_rom_save_dir(&rom.platform_fs_slug)?;
+        let save_dir = DownloaderService::get_rom_save_dir(&rom.platform_fs_slug)?;
+        let screenshot_dir = DownloaderService::get_rom_state_dir(&rom.platform_fs_slug)?;
+        fs::create_dir_all(&save_dir)?;
+        fs::create_dir_all(&screenshot_dir)?;
 
-        DownloaderService::file(
-            RommHttp::get(app_handle, &file_url)?,
-            latest_save.file_name,
-            directory,
-        )
-        .await?;
-        Ok(())
+        let (save, _save_path) =
+            match FileService::open_by_stem(&rom.fs_name_no_ext, ".srm", &save_dir).await {
+                Ok(save) => save,
+                Err(Error::NotFound(_)) => return Ok(None),
+                Err(error) => return Err(error),
+            };
+        let updated_at: DateTime<Utc> = save.metadata()?.modified()?.into();
+        let bytes = FileService::read_file_to_buffer(save)?;
+        let screenshot_bytes =
+            match FileService::open_by_stem(&rom.fs_name_no_ext, ".png", &screenshot_dir).await {
+                Ok((screenshot, _)) => Some(FileService::read_file_to_buffer(screenshot)?),
+                Err(Error::NotFound(_)) => None,
+                Err(error) => return Err(error),
+            };
+
+        Ok(Some(LocalSaveFile {
+            file_name: format!("{}.srm", rom.fs_name_no_ext.trim()),
+            bytes,
+            updated_at,
+            screenshot_bytes,
+        }))
     }
 
-    pub async fn upload_save_file(
+    pub async fn write_local_save_file(
         app_handle: &AppHandle,
         rom_id: i32,
-        save_file: (File, PathBuf),
-        screenshot: Option<(File, PathBuf)>,
+        extension: &str,
+        bytes: &[u8],
     ) -> Result<(), Error> {
-        let (file, path) = save_file;
-        let url = format!("/api/saves?rom_id={}&autocleanup=true", rom_id);
-        let file_content = FileService::read_file_to_buffer(file)?;
+        validate_extension(extension)?;
 
-        let mut form = multipart::Form::new();
-        form = form.part(
-            "saveFile",
-            multipart::Part::bytes(file_content)
-                .file_name(FileService::get_file_name(path)?)
-                .mime_str("application/octet-stream")?,
-        );
-        if let Some((screenshot_file, screenshot_path)) = screenshot {
-            let screenshot_content = FileService::read_file_to_buffer(screenshot_file)?;
-
-            form = form.part(
-                "screenshotFile",
-                multipart::Part::bytes(screenshot_content)
-                    .file_name(FileService::get_file_name(screenshot_path)?)
-                    .mime_str("image/png")?,
-            );
-        };
-
-        let response = RommHttp::post_multipart(app_handle, &url, form)?
-            .send()
-            .await?;
-        let status = response.status();
-
-        if status.is_client_error() || status.is_server_error() {
-            let response_text = response.text().await?;
-            let error_message = format!("Upload failed with status: {status} - {response_text}");
-            println!("{}", error_message);
-            return Err(Error::InternalServer(error_message.to_string()));
-        };
-
+        let rom = RomService::get_rom_by_id(app_handle, rom_id).await?;
+        let directory = DownloaderService::get_rom_save_dir(&rom.platform_fs_slug)?;
+        fs::create_dir_all(&directory)?;
+        let path =
+            PathBuf::from(directory).join(format!("{}.{extension}", rom.fs_name_no_ext.trim()));
+        let mut temporary = tempfile::NamedTempFile::new_in(
+            path.parent()
+                .ok_or_else(|| Error::InternalServer("Invalid save path.".to_string()))?,
+        )?;
+        temporary.write_all(bytes)?;
+        temporary.as_file().sync_all()?;
+        temporary
+            .persist(&path)
+            .map_err(|error| Error::Io(error.error))?;
         Ok(())
     }
 
-    pub async fn check_save_sync(app_handle: &AppHandle, rom_id: i32) -> Result<SaveSync, Error> {
-        let (rom, latest_save) = join!(
-            RomService::get_rom_by_id(app_handle, rom_id),
-            RomSaveService::get_most_recent_rom_save(app_handle, rom_id)
-        );
-        let Rom {
-            platform_fs_slug,
-            fs_name_no_ext,
-            ..
-        } = rom?;
+    pub async fn delete_local_save_file(
+        app_handle: &AppHandle,
+        rom_id: i32,
+        extension: &str,
+    ) -> Result<(), Error> {
+        validate_extension(extension)?;
 
-        let latest_save = match latest_save {
-            Ok(latest_save) => latest_save,
-            // If there are no cloud saves, then there is no need to check any further
-            Err(_error) => {
-                return Ok(SaveSync {
-                    kind: SaveSyncKind::MissingCloudFile,
-                })
-            }
-        };
-        let file_url = format!("/api/saves/{}/content", latest_save.id);
-        let mut uploaded_save =
-            DownloaderService::temporary_file(RommHttp::get(app_handle, &file_url)?).await?;
-
-        let rom_path = format!(
-            "{}/{}.{}",
-            platform_fs_slug, fs_name_no_ext, latest_save.file_extension
-        );
-        let mut local_save = match File::open(format!(
-            "{}/{}",
-            DownloaderService::get_saves_download_path()?,
-            rom_path
-        )) {
-            Ok(local_save) => local_save,
-            Err(_error) => {
-                return Ok(SaveSync {
-                    kind: SaveSyncKind::MissingLocalFile,
-                })
-            }
-        };
-        let mut buf = Vec::new();
-        local_save.read_to_end(&mut buf)?;
-
-        let uploaded_save_metadata = uploaded_save.metadata()?;
-        let local_file_metadata = local_save.metadata()?;
-
-        if FileService::is_equal(&mut uploaded_save, &mut local_save).await? {
-            return Ok(SaveSync {
-                kind: SaveSyncKind::Synced,
-            });
+        let rom = RomService::get_rom_by_id(app_handle, rom_id).await?;
+        let path = PathBuf::from(DownloaderService::get_rom_save_dir(&rom.platform_fs_slug)?)
+            .join(format!("{}.{extension}", rom.fs_name_no_ext.trim()));
+        match fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error.into()),
         }
-
-        Ok(SaveSync {
-            kind: SaveSyncKind::Conflict {
-                cloud_file: FileConflictInfo {
-                    creation_date: latest_save.updated_at,
-                    length: uploaded_save_metadata.len(),
-                },
-                local_file: FileConflictInfo {
-                    creation_date: local_file_metadata.created()?.into(),
-                    length: local_file_metadata.len(),
-                },
-            },
-        })
     }
+}
+
+fn validate_extension(extension: &str) -> Result<(), Error> {
+    if extension.is_empty() || !extension.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+        return Err(Error::InternalServer(
+            "Invalid save file extension.".to_string(),
+        ));
+    }
+    Ok(())
 }

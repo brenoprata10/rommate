@@ -20,6 +20,8 @@ pub enum Error {
     Serde(#[from] serde_json::Error),
     #[error("Download cancelled: {0}")]
     DownloadCancelled(String),
+    #[error("RetroArch core is missing: {0}")]
+    RetroarchCoreMissing(String),
     #[error("OS operation not supported")]
     OSUnsupported(),
 }
@@ -37,6 +39,7 @@ enum ErrorKind {
     NotFound(String),
     Serde(String),
     DownloadCancelled(String),
+    RetroarchCoreMissing { core: String },
     OSUnsupported,
 }
 
@@ -67,8 +70,27 @@ impl serde::Serialize for Error {
             Self::InternalServer(_) => ErrorKind::InternalServer(error_message),
             Self::Serde(_) => ErrorKind::Serde(error_message),
             Self::DownloadCancelled(_) => ErrorKind::DownloadCancelled(error_message),
+            Self::RetroarchCoreMissing(core) => {
+                ErrorKind::RetroarchCoreMissing { core: core.clone() }
+            }
             Self::OSUnsupported() => ErrorKind::OSUnsupported,
         };
         error_kind.serialize(serializer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Error;
+
+    #[test]
+    fn serializes_retroarch_setup_errors_for_the_frontend() {
+        assert_eq!(
+            serde_json::to_value(Error::RetroarchCoreMissing("Flycast".to_string())).unwrap(),
+            serde_json::json!({
+                "kind": "retroarchCoreMissing",
+                "message": { "core": "Flycast" }
+            })
+        );
     }
 }

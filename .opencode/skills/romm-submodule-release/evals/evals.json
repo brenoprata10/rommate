@@ -1,0 +1,23 @@
+{
+  "skill_name": "romm-submodule-release",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Update Rommate's Romm submodule to the latest official master. I need to keep making desktop-specific changes on a branch.",
+      "expected_output": "Fetch official upstream/master, create a non-tracking editable branch from its current commit, preserve the fork's desktop integration, and report the parent pointer without committing or pushing unless asked.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Our origin/master is old. Move the submodule to upstream/master, but make sure we don't lose the v2 frontend or our Tauri server URL and socket changes.",
+      "expected_output": "Use official upstream/master rather than origin/master, inspect the target frontend layout and current fork-only changes, preserve/adapt the Tauri server-selection, proxy, startup, and Socket.IO behavior, and verify with Node 26.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Update Romm to master and push everything.",
+      "expected_output": "Inspect both worktrees first. If the submodule contains uncommitted changes, stop and ask how to handle them before switching. If clean, update from official upstream/master on an editable branch, validate and port integrations, then commit and push the submodule branch and parent pointer only after reviewing the resulting changes.",
+      "files": []
+    }
+  ]
+}
