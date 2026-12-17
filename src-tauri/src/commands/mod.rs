@@ -1,4 +1,5 @@
 pub mod asset;
+pub mod auth;
 pub mod collection;
 pub mod downloader;
 pub mod file;
