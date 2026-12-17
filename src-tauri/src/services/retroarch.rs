@@ -269,10 +269,11 @@ impl RetroarchService {
     }
 
     fn check_core_installed(&self) -> Result<(), Error> {
-        require_core_installed(
-            self.core_directory().join(self.core_filename).is_file(),
-            &self.core,
-        )
+        require_core_installed(self.core_path().is_file(), &self.core)
+    }
+
+    fn core_path(&self) -> PathBuf {
+        self.core_directory().join(self.core_filename)
     }
 
     async fn create_config_file(&self) -> Result<(), Error> {
@@ -319,6 +320,8 @@ impl RetroarchService {
         let download_dir = DownloaderService::get_roms_download_path()?;
         let shell = app_handle.shell();
         let executable = executable.to_string_lossy().to_string();
+        let core_path = self.core_path();
+        let core_path = core_path.to_string_lossy().to_string();
         let command = match self.runner {
             RetroarchRunner::FlatpakLinux => shell.command(&executable).args([
                 "run",
@@ -327,7 +330,7 @@ impl RetroarchService {
                 "--appendconfig",
                 &self.rommate_config_path,
                 "-L",
-                self.core_filename,
+                &core_path,
                 format!("{download_dir}{}", self.rom_path).as_str(),
             ]),
             RetroarchRunner::NativeWindows => shell.command(&executable).args([
@@ -335,7 +338,7 @@ impl RetroarchService {
                 "--appendconfig",
                 &self.rommate_config_path,
                 "-L",
-                self.core_filename,
+                &core_path,
                 format!("{download_dir}{}", self.rom_path.replace("/", "\\")).as_str(),
             ]),
             RetroarchRunner::NativeMacOs | RetroarchRunner::NativeLinux => {
@@ -344,7 +347,7 @@ impl RetroarchService {
                     "--appendconfig",
                     &self.rommate_config_path,
                     "-L",
-                    self.core_filename,
+                    &core_path,
                     format!("{download_dir}{}", self.rom_path).as_str(),
                 ])
             }
