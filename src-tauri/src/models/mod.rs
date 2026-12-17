@@ -1,3 +1,4 @@
+pub mod auth;
 pub mod collection;
 pub mod hasheous;
 pub mod igdb;
@@ -6,6 +7,6 @@ pub mod platform;
 pub mod retroachievements;
 pub mod rom;
 pub mod screen_scrapper;
-pub mod user;
 pub mod stat;
 pub mod suggestion_section;
+pub mod user;

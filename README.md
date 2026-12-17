@@ -32,18 +32,12 @@ A third party desktop application for [Romm](https://romm.app/) project, here ar
 ## Contribute
 This project is powered by:
 - [Tauri](https://tauri.app/);
-- [React](https://react.dev/);
+- [Vue](https://vuejs.org/);
 - [Rust](https://rust-lang.org/);
 - [TailwindCSS](https://tailwindcss.com/);
-- [Motion](https://motion.dev/);
+- [Vite](https://vite.dev/);
 
-The setup is very easy to get started:
-- Install [Node V22](https://nodejs.org/en);
-- Install [Cargo](https://doc.rust-lang.org/cargo/getting-started/installation.html);
-- Clone the repo;
-- Run `npm install`;
-- Run `npm run tauri dev`
-
-That's it! 😄
+For local development setup and platform-specific Tauri requirements, see
+[DEV.md](DEV.md).
 
 Any contribution is welcomed!

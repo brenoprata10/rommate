@@ -1,13 +1,13 @@
 pub mod asset;
+pub mod auth;
 pub mod collection;
 pub mod downloader;
 pub mod file;
-pub mod login;
 pub mod platform;
 pub mod process;
 pub mod retroarch;
 pub mod rom;
-pub mod user;
+pub mod rom_save;
 pub mod stat;
 pub mod suggestion_section;
-pub mod rom_save;
+pub mod user;
