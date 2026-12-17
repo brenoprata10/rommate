@@ -353,10 +353,29 @@ impl RetroarchService {
             }
         };
 
-        command
+        let output = command
             .output()
             .await
             .map_err(|error| Error::InternalServer(error.to_string()))?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let details = if stderr.trim().is_empty() {
+                stdout.trim()
+            } else {
+                stderr.trim()
+            };
+            return Err(Error::InternalServer(format!(
+                "Flatpak/RetroArch exited with status {:?}: {}",
+                output.status.code(),
+                if details.is_empty() {
+                    "no diagnostic output was produced"
+                } else {
+                    details
+                }
+            )));
+        }
 
         Ok(())
     }
