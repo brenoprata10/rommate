@@ -52,6 +52,9 @@ jobs:
       - name: install frontend dependencies
         run: npm install
 
+      - name: install RomM frontend dependencies
+        run: npm ci --prefix ./romm/frontend
+
       - name: Override linuxdeploy version (potential Linux fix)
         if: matrix.platform == 'ubuntu-22.04'
         run: |
