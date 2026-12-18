@@ -1,5 +1,5 @@
 use std::{
-    fs::{create_dir_all, read_to_string, File},
+    fs::{create_dir_all, read_to_string, File, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
 };
@@ -276,6 +276,19 @@ impl RetroarchService {
         self.core_directory().join(self.core_filename)
     }
 
+    fn record_launch_diagnostic(&self, diagnostic: &str) -> String {
+        let log_path = Path::new(&self.rommate_config_path).with_file_name("retroarch-launch.log");
+        match OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+            .and_then(|mut log| log.write_all(diagnostic.as_bytes()))
+        {
+            Ok(()) => format!("Details logged to {}.", log_path.display()),
+            Err(error) => format!("Could not write launch log: {error}"),
+        }
+    }
+
     async fn create_config_file(&self) -> Result<(), Error> {
         // Create directories path if it does not exist
         create_dir_all(DownloaderService::get_config_path()?)?;
@@ -353,10 +366,15 @@ impl RetroarchService {
             }
         };
 
-        let output = command
-            .output()
-            .await
-            .map_err(|error| Error::InternalServer(error.to_string()))?;
+        let output = match command.output().await {
+            Ok(output) => output,
+            Err(error) => {
+                let diagnostic = format!("Could not execute Flatpak/RetroArch: {error}\n");
+                eprintln!("[RetroArch launch failure]\n{diagnostic}");
+                let log_note = self.record_launch_diagnostic(&diagnostic);
+                return Err(Error::InternalServer(format!("{log_note} {diagnostic}")));
+            }
+        };
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
@@ -366,9 +384,18 @@ impl RetroarchService {
             } else {
                 stderr.trim()
             };
-            return Err(Error::InternalServer(format!(
-                "Flatpak/RetroArch exited with status {:?}: {}",
+            let diagnostic = format!(
+                "Flatpak/RetroArch exited with status {:?}.\n\
+                 stdout:\n{}\n\
+                 stderr:\n{}\n",
                 output.status.code(),
+                stdout.trim(),
+                stderr.trim()
+            );
+            eprintln!("[RetroArch launch failure]\n{diagnostic}");
+            let log_note = self.record_launch_diagnostic(&diagnostic);
+            return Err(Error::InternalServer(format!(
+                "{log_note} Flatpak/RetroArch output: {}",
                 if details.is_empty() {
                     "no diagnostic output was produced"
                 } else {
