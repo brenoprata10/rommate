@@ -73,7 +73,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          LINUXDEPLOY_EXCLUDED_LIBRARIES: "libgstreamer-1.0.so*;libgst*-1.0.so*;libglib-2.0.so*;libgobject-2.0.so*;libgio-2.0.so*;libgmodule-2.0.so*;libpcre2-8.so*;libmount.so*;libsystemd.so*"
+          LINUXDEPLOY_EXCLUDED_LIBRARIES: "libgstreamer-1.0.so*;libgst*-1.0.so*;libglib-2.0.so*;libgobject-2.0.so*;libgio-2.0.so*;libgmodule-2.0.so*;libpcre2-8.so*;libmount.so*;libsystemd.so*;libssl.so*;libcrypto.so*"
         with:
           tagName: app-v__VERSION__ # the action automatically replaces \_\_VERSION\_\_ with the app version.
           releaseName: 'Rommate v__VERSION__'
@@ -96,7 +96,8 @@ jobs:
             -name 'libglib-2.0.so*' -o -name 'libgobject-2.0.so*' -o \
             -name 'libgio-2.0.so*' -o -name 'libgmodule-2.0.so*' -o \
             -name 'libpcre2-8.so*' -o -name 'libmount.so*' -o \
-            -name 'libsystemd.so*' -o \
+            -name 'libsystemd.so*' -o -name 'libssl.so*' -o \
+            -name 'libcrypto.so*' -o \
             -type d \( -name 'gstreamer-1.0' -o -name 'gstreamer' \) \
           \) -print -quit)"
           if [ -n "$bundled" ]; then
@@ -106,7 +107,8 @@ jobs:
               -name 'libglib-2.0.so*' -o -name 'libgobject-2.0.so*' -o \
               -name 'libgio-2.0.so*' -o -name 'libgmodule-2.0.so*' -o \
               -name 'libpcre2-8.so*' -o -name 'libmount.so*' -o \
-              -name 'libsystemd.so*' -o \
+              -name 'libsystemd.so*' -o -name 'libssl.so*' -o \
+              -name 'libcrypto.so*' -o \
               -type d \( -name 'gstreamer-1.0' -o -name 'gstreamer' \) \
             \) -print >&2
             exit 1
