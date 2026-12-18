@@ -336,16 +336,20 @@ impl RetroarchService {
         let core_path = self.core_path();
         let core_path = core_path.to_string_lossy().to_string();
         let command = match self.runner {
-            RetroarchRunner::FlatpakLinux => shell.command(&executable).args([
-                "run",
-                "org.libretro.RetroArch",
-                "--fullscreen",
-                "--appendconfig",
-                &self.rommate_config_path,
-                "-L",
-                &core_path,
-                format!("{download_dir}{}", self.rom_path).as_str(),
-            ]),
+            RetroarchRunner::FlatpakLinux => shell
+                .command(&executable)
+                .env_clear()
+                .envs(std::env::vars_os().filter(|(key, _)| key != "LD_LIBRARY_PATH"))
+                .args([
+                    "run",
+                    "org.libretro.RetroArch",
+                    "--fullscreen",
+                    "--appendconfig",
+                    &self.rommate_config_path,
+                    "-L",
+                    &core_path,
+                    format!("{download_dir}{}", self.rom_path).as_str(),
+                ]),
             RetroarchRunner::NativeWindows => shell.command(&executable).args([
                 "--fullscreen",
                 "--appendconfig",
