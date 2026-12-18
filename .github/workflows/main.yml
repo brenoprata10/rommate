@@ -55,20 +55,25 @@ jobs:
       - name: install RomM frontend dependencies
         run: npm ci --prefix ./romm/frontend
 
-      - name: Override linuxdeploy version (potential Linux fix)
+      - name: Override linuxdeploy version
         if: matrix.platform == 'ubuntu-22.04'
         run: |
-          # Pin linuxdeploy version to prevent @tauri-apps/cli-linux-x64-gnu from pulling in an outdated version
+          # Pin a linuxdeploy build that supports LINUXDEPLOY_EXCLUDED_LIBRARIES.
           TAURI_TOOLKIT_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/tauri"
           mkdir -p "$TAURI_TOOLKIT_PATH"
-          wget https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20250213-2/linuxdeploy-x86_64.AppImage -O "$TAURI_TOOLKIT_PATH/linuxdeploy-x86_64.AppImage"
+          wget https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage -O "$TAURI_TOOLKIT_PATH/linuxdeploy-x86_64.AppImage"
           chmod +x "$TAURI_TOOLKIT_PATH/linuxdeploy-x86_64.AppImage"
+
+      - name: Add Linux packaging tools
+        if: matrix.platform == 'ubuntu-22.04'
+        run: echo "$GITHUB_WORKSPACE/.github/scripts" >> "$GITHUB_PATH"
 
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          LINUXDEPLOY_EXCLUDED_LIBRARIES: "libgstreamer-1.0.so*;libgst*-1.0.so*;libglib-2.0.so*;libgobject-2.0.so*;libgio-2.0.so*;libgmodule-2.0.so*;libpcre2-8.so*;libmount.so*"
         with:
           tagName: app-v__VERSION__ # the action automatically replaces \_\_VERSION\_\_ with the app version.
           releaseName: 'Rommate v__VERSION__'
@@ -76,3 +81,31 @@ jobs:
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
+
+      - name: Verify AppImage uses host GStreamer and GLib
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          set -euo pipefail
+          appimage="$(find src-tauri/target/release/bundle/appimage -name '*.AppImage' -print -quit)"
+          test -n "$appimage"
+          mkdir -p "$RUNNER_TEMP/rommate-appimage-check"
+          cd "$RUNNER_TEMP/rommate-appimage-check"
+          "$GITHUB_WORKSPACE/$appimage" --appimage-extract > /dev/null
+          bundled="$(find squashfs-root \( \
+            -name 'libgstreamer-1.0.so*' -o -name 'libgst*-1.0.so*' -o \
+            -name 'libglib-2.0.so*' -o -name 'libgobject-2.0.so*' -o \
+            -name 'libgio-2.0.so*' -o -name 'libgmodule-2.0.so*' -o \
+            -name 'libpcre2-8.so*' -o -name 'libmount.so*' -o \
+            -type d \( -name 'gstreamer-1.0' -o -name 'gstreamer' \) \
+          \) -print -quit)"
+          if [ -n "$bundled" ]; then
+            echo "The AppImage bundles GStreamer plugins or host ABI libraries:" >&2
+            find squashfs-root \( \
+              -name 'libgstreamer-1.0.so*' -o -name 'libgst*-1.0.so*' -o \
+              -name 'libglib-2.0.so*' -o -name 'libgobject-2.0.so*' -o \
+              -name 'libgio-2.0.so*' -o -name 'libgmodule-2.0.so*' -o \
+              -name 'libpcre2-8.so*' -o -name 'libmount.so*' -o \
+              -type d \( -name 'gstreamer-1.0' -o -name 'gstreamer' \) \
+            \) -print >&2
+            exit 1
+          fi

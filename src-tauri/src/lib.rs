@@ -36,6 +36,7 @@ const MAX_PROXY_REQUEST_BODY_BYTES: usize = 512 * 1024 * 1024;
 mod commands;
 mod credentials;
 mod enums;
+mod gst_env;
 mod models;
 mod proxy;
 mod romm;
@@ -47,6 +48,8 @@ pub struct AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    gst_env::clear_apprun_gstreamer_paths();
+
     let proxy_state = ProxyAppState::new();
 
     tauri::Builder::default()
