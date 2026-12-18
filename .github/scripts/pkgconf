@@ -1,0 +1,12 @@
+#!/bin/sh
+
+case "$1 $2" in
+  "--variable=libdir gobject-2.0" | "--variable=libdir gio-2.0")
+    empty="${RUNNER_TEMP:-/tmp}/rommate-linuxdeploy-empty"
+    mkdir -p "$empty"
+    printf '%s\n' "$empty"
+    ;;
+  *)
+    exec pkg-config "$@"
+    ;;
+esac
