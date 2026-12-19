@@ -1,0 +1,50 @@
+name: Diagnostic AppImage
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install RomM frontend dependencies
+        run: npm ci --prefix ./romm/frontend
+
+      - name: Add Linux packaging tools
+        run: echo "$GITHUB_WORKSPACE/.github/scripts" >> "$GITHUB_PATH"
+
+      - name: Build diagnostic AppImage
+        env:
+          LINUXDEPLOY_EXCLUDED_LIBRARIES: "libglib-2.0.so*;libgobject-2.0.so*;libgio-2.0.so*;libgmodule-2.0.so*;libpcre2-8.so*;libmount.so*;libsystemd.so*;libssl.so*;libcrypto.so*;libnghttp2.so*"
+        run: npm run tauri:diagnostic
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rommate-diagnostic-appimage
+          path: src-tauri/target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+          retention-days: 7

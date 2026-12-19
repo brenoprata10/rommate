@@ -5,7 +5,8 @@
 	"type": "module",
 	"scripts": {
 		"romm:release-branch": "node scripts/romm-release-branch.mjs",
-		"tauri": "tauri"
+		"tauri": "tauri",
+		"tauri:diagnostic": "tauri build --features diagnostic-devtools --bundles appimage"
 	},
 	"dependencies": {
 		"@tauri-apps/api": "^2",
