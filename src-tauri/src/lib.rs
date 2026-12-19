@@ -7,6 +7,8 @@ use axum::{
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+#[cfg(feature = "diagnostic-devtools")]
+use tauri::Manager;
 use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
 
 use commands::asset::command_get_asset;
@@ -55,6 +57,11 @@ pub fn run() {
     tauri::Builder::default()
         .manage(proxy_state.clone())
         .setup(move |_app| {
+            #[cfg(feature = "diagnostic-devtools")]
+            if let Some(window) = _app.get_webview_window("main") {
+                window.open_devtools();
+            }
+
             let listener = std::net::TcpListener::bind("127.0.0.1:5080")?;
             listener.set_nonblocking(true)?;
             let proxy_state = proxy_state.clone();
