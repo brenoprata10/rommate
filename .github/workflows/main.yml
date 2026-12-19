@@ -45,7 +45,7 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04' # This must match the platform value defined above.
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.0-dev libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.0-dev libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf gstreamer1.0-plugins-base gstreamer1.0-plugins-good
         # webkitgtk 4.0 is for Tauri v1 - webkitgtk 4.1 is for Tauri v2.
         # You can remove the one that doesn't apply to your app to speed up the workflow a bit.
 
@@ -54,15 +54,6 @@ jobs:
 
       - name: install RomM frontend dependencies
         run: npm ci --prefix ./romm/frontend
-
-      - name: Override linuxdeploy version
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          # Pin a linuxdeploy build that supports LINUXDEPLOY_EXCLUDED_LIBRARIES.
-          TAURI_TOOLKIT_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/tauri"
-          mkdir -p "$TAURI_TOOLKIT_PATH"
-          wget https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage -O "$TAURI_TOOLKIT_PATH/linuxdeploy-x86_64.AppImage"
-          chmod +x "$TAURI_TOOLKIT_PATH/linuxdeploy-x86_64.AppImage"
 
       - name: Add Linux packaging tools
         if: matrix.platform == 'ubuntu-22.04'
@@ -73,7 +64,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          LINUXDEPLOY_EXCLUDED_LIBRARIES: "libgstreamer-1.0.so*;libgst*-1.0.so*;libglib-2.0.so*;libgobject-2.0.so*;libgio-2.0.so*;libgmodule-2.0.so*;libpcre2-8.so*;libmount.so*;libsystemd.so*;libssl.so*;libcrypto.so*;libnghttp2.so*"
+          LINUXDEPLOY_EXCLUDED_LIBRARIES: "libglib-2.0.so*;libgobject-2.0.so*;libgio-2.0.so*;libgmodule-2.0.so*;libpcre2-8.so*;libmount.so*;libsystemd.so*;libssl.so*;libcrypto.so*;libnghttp2.so*"
         with:
           tagName: app-v__VERSION__ # the action automatically replaces \_\_VERSION\_\_ with the app version.
           releaseName: 'Rommate v__VERSION__'
@@ -82,7 +73,7 @@ jobs:
           prerelease: false
           args: ${{ matrix.args }}
 
-      - name: Verify AppImage uses host GStreamer and GLib
+      - name: Verify AppImage bundles GStreamer and uses host ABI libraries
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           set -euo pipefail
@@ -91,25 +82,32 @@ jobs:
           mkdir -p "$RUNNER_TEMP/rommate-appimage-check"
           cd "$RUNNER_TEMP/rommate-appimage-check"
           "$GITHUB_WORKSPACE/$appimage" --appimage-extract > /dev/null
-          bundled="$(find squashfs-root \( \
-            -name 'libgstreamer-1.0.so*' -o -name 'libgst*-1.0.so*' -o \
+          gst_core="$(find squashfs-root -name 'libgstreamer-1.0.so*' -print -quit)"
+          gst_app="$(find squashfs-root -name 'libgstapp.so*' -print -quit)"
+          gst_autodetect="$(find squashfs-root -name 'libgstautodetect.so*' -print -quit)"
+          gst_pulse="$(find squashfs-root -name 'libgstpulseaudio.so*' -print -quit)"
+          gst_tauri="$(find squashfs-root -name 'libgsttauriasset.so*' -print -quit)"
+          if [ -z "$gst_core" ] || [ -z "$gst_app" ] || [ -z "$gst_autodetect" ] || [ -z "$gst_pulse" ] || [ -z "$gst_tauri" ]; then
+            echo "The AppImage is missing required GStreamer runtime/plugin files:" >&2
+            printf 'core=%s\nappsrc=%s\nautodetect=%s\npulseaudio=%s\ntauri-asset=%s\n' \
+              "$gst_core" "$gst_app" "$gst_autodetect" "$gst_pulse" "$gst_tauri" >&2
+            exit 1
+          fi
+          bundled_host_abi="$(find squashfs-root \( \
             -name 'libglib-2.0.so*' -o -name 'libgobject-2.0.so*' -o \
             -name 'libgio-2.0.so*' -o -name 'libgmodule-2.0.so*' -o \
             -name 'libpcre2-8.so*' -o -name 'libmount.so*' -o \
             -name 'libsystemd.so*' -o -name 'libssl.so*' -o \
-            -name 'libcrypto.so*' -o -name 'libnghttp2.so*' -o \
-            -type d \( -name 'gstreamer-1.0' -o -name 'gstreamer' \) \
+            -name 'libcrypto.so*' -o -name 'libnghttp2.so*' \
           \) -print -quit)"
-          if [ -n "$bundled" ]; then
-            echo "The AppImage bundles GStreamer plugins or host ABI libraries:" >&2
+          if [ -n "$bundled_host_abi" ]; then
+            echo "The AppImage bundles libraries that must come from the host:" >&2
             find squashfs-root \( \
-              -name 'libgstreamer-1.0.so*' -o -name 'libgst*-1.0.so*' -o \
               -name 'libglib-2.0.so*' -o -name 'libgobject-2.0.so*' -o \
               -name 'libgio-2.0.so*' -o -name 'libgmodule-2.0.so*' -o \
               -name 'libpcre2-8.so*' -o -name 'libmount.so*' -o \
               -name 'libsystemd.so*' -o -name 'libssl.so*' -o \
-              -name 'libcrypto.so*' -o -name 'libnghttp2.so*' -o \
-              -type d \( -name 'gstreamer-1.0' -o -name 'gstreamer' \) \
+              -name 'libcrypto.so*' -o -name 'libnghttp2.so*' \
             \) -print >&2
             exit 1
           fi
