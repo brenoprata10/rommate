@@ -31,7 +31,7 @@ use commands::suggestion_section::command_get_sections;
 use commands::user::{command_get_logged_in_user, command_get_users};
 use tokio_util::sync::CancellationToken;
 
-use crate::proxy::{get_target, proxy, set_target, ProxyAppState};
+use crate::proxy::{get_target, proxy, proxy_websocket, set_target, ProxyAppState};
 
 const MAX_PROXY_REQUEST_BODY_BYTES: usize = 512 * 1024 * 1024;
 
@@ -103,6 +103,8 @@ pub fn run() {
                 let proxy_app = Router::new()
                     .route("/api/target", post(set_target))
                     .route("/api/target", get(get_target))
+                    .route("/ws/socket.io", get(proxy_websocket))
+                    .route("/ws/socket.io/", get(proxy_websocket))
                     .route("/{*rest}", any(proxy))
                     .layer(DefaultBodyLimit::max(MAX_PROXY_REQUEST_BODY_BYTES))
                     .layer(cors)

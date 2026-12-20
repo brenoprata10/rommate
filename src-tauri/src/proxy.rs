@@ -1,12 +1,27 @@
 use axum::{
     body::Bytes,
-    extract::{Path, State},
+    extract::{
+        ws::{
+            CloseFrame as ClientCloseFrame, Message as ClientMessage, WebSocket, WebSocketUpgrade,
+        },
+        Path, RawQuery, State,
+    },
     http::{header, HeaderMap, Method, StatusCode},
     response::{IntoResponse, Response},
 };
 
+use futures_util::{SinkExt, StreamExt};
 use reqwest::{Method as RequestMethod, RequestBuilder};
 use std::sync::{Arc, RwLock};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{
+        client::IntoClientRequest,
+        http::{header as websocket_header, HeaderValue as WebSocketHeaderValue},
+        protocol::{frame::coding::CloseCode, CloseFrame as UpstreamCloseFrame},
+        Error as WebSocketError, Message as UpstreamMessage,
+    },
+};
 use url::Url;
 
 use crate::{credentials, enums::error::Error};
@@ -216,6 +231,208 @@ fn build_upstream_url(base: &str, rest: &str, query: Option<&str>) -> String {
         url.push_str(query);
     }
     url
+}
+
+fn build_upstream_websocket_url(base: &str, query: Option<&str>) -> Result<String, String> {
+    let mut url = Url::parse(&build_upstream_url(base, "ws/socket.io/", query))
+        .map_err(|error| format!("invalid Socket.IO upstream URL: {error}"))?;
+    let scheme = match url.scheme() {
+        "http" => "ws",
+        "https" => "wss",
+        "ws" | "wss" => return Ok(url.to_string()),
+        other => return Err(format!("unsupported Socket.IO upstream scheme: {other}")),
+    };
+    url.set_scheme(scheme)
+        .map_err(|_| "could not set Socket.IO WebSocket scheme".to_string())?;
+    Ok(url.to_string())
+}
+
+fn build_websocket_request(
+    upstream_url: &str,
+    upstream_origin: Option<&str>,
+    incoming_headers: &HeaderMap,
+    auth: ProxyAuth,
+) -> Result<tokio_tungstenite::tungstenite::http::Request<()>, String> {
+    let mut request = upstream_url
+        .into_client_request()
+        .map_err(|error| format!("invalid Socket.IO WebSocket request: {error}"))?;
+    let headers = request.headers_mut();
+
+    if let Some(origin) = upstream_origin {
+        let origin = WebSocketHeaderValue::from_str(origin)
+            .map_err(|error| format!("invalid Socket.IO Origin header: {error}"))?;
+        headers.insert(websocket_header::ORIGIN, origin);
+    }
+
+    if let Some(token) = auth.bearer.as_deref() {
+        let authorization = WebSocketHeaderValue::from_str(&format!("Bearer {token}"))
+            .map_err(|error| format!("invalid Socket.IO authorization header: {error}"))?;
+        headers.insert(websocket_header::AUTHORIZATION, authorization);
+    } else if let Some(authorization) = incoming_headers.get(header::AUTHORIZATION) {
+        headers.insert(
+            websocket_header::AUTHORIZATION,
+            WebSocketHeaderValue::from_bytes(authorization.as_bytes())
+                .map_err(|error| format!("invalid Socket.IO authorization header: {error}"))?,
+        );
+    }
+
+    // Socket.IO resolves the user from the session cookie, even when HTTP uses a saved bearer.
+    let session = cookie_value(incoming_headers, "romm_session").or(auth.session);
+    let csrf = cookie_value(incoming_headers, "romm_csrftoken").or(auth.csrf);
+    if let Some(session) = session {
+        let cookie = match csrf.as_deref() {
+            Some(csrf) => format!("romm_session={session}; romm_csrftoken={csrf}"),
+            None => format!("romm_session={session}"),
+        };
+        let cookie = WebSocketHeaderValue::from_str(&cookie)
+            .map_err(|error| format!("invalid Socket.IO cookie header: {error}"))?;
+        headers.insert(websocket_header::COOKIE, cookie);
+    }
+    if let Some(csrf) = csrf {
+        let csrf = WebSocketHeaderValue::from_str(&csrf)
+            .map_err(|error| format!("invalid Socket.IO CSRF header: {error}"))?;
+        headers.insert("x-csrftoken", csrf);
+    }
+
+    Ok(request)
+}
+
+pub async fn proxy_websocket(
+    State(state): State<ProxyAppState>,
+    headers: HeaderMap,
+    RawQuery(query): RawQuery,
+    websocket: WebSocketUpgrade,
+) -> Response {
+    let Some(target) = state.current_target() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "RomM server is not selected",
+        )
+            .into_response();
+    };
+
+    state.capture_auth(&headers);
+    let upstream_url = match build_upstream_websocket_url(&target, query.as_deref()) {
+        Ok(url) => url,
+        Err(error) => return (StatusCode::BAD_REQUEST, error).into_response(),
+    };
+    let auth = state.auth.read().unwrap().clone();
+    let request = match build_websocket_request(
+        &upstream_url,
+        build_upstream_origin(&target).as_deref(),
+        &headers,
+        auth,
+    ) {
+        Ok(request) => request,
+        Err(error) => return (StatusCode::BAD_REQUEST, error).into_response(),
+    };
+
+    match connect_async(request).await {
+        Ok((upstream, response)) => {
+            state.capture_response_auth(response.headers());
+            websocket
+                .on_upgrade(move |client| relay_websocket(client, upstream))
+                .into_response()
+        }
+        Err(error) => {
+            let status = match &error {
+                WebSocketError::Http(response) => StatusCode::from_u16(response.status().as_u16())
+                    .unwrap_or(StatusCode::BAD_GATEWAY),
+                _ => StatusCode::BAD_GATEWAY,
+            };
+            eprintln!("Socket.IO upstream WebSocket handshake failed: {error}");
+            (
+                status,
+                format!("Socket.IO upstream WebSocket handshake failed: {error}"),
+            )
+                .into_response()
+        }
+    }
+}
+
+async fn relay_websocket(
+    client: WebSocket,
+    upstream: tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+) {
+    let (mut client_sender, mut client_receiver) = client.split();
+    let (mut upstream_sender, mut upstream_receiver) = upstream.split();
+
+    loop {
+        tokio::select! {
+            message = client_receiver.next() => match message {
+                Some(Ok(message)) => {
+                    let is_close = matches!(message, ClientMessage::Close(_));
+                    if let Some(message) = upstream_message(message) {
+                        if upstream_sender.send(message).await.is_err() {
+                            break;
+                        }
+                    }
+                    if is_close {
+                        break;
+                    }
+                }
+                Some(Err(error)) => {
+                    eprintln!("Socket.IO client WebSocket failed: {error}");
+                    break;
+                }
+                None => break,
+            },
+            message = upstream_receiver.next() => match message {
+                Some(Ok(message)) => {
+                    let is_close = matches!(message, UpstreamMessage::Close(_));
+                    if let Some(message) = client_message(message) {
+                        if client_sender.send(message).await.is_err() {
+                            break;
+                        }
+                    }
+                    if is_close {
+                        break;
+                    }
+                }
+                Some(Err(error)) => {
+                    eprintln!("Socket.IO upstream WebSocket failed: {error}");
+                    break;
+                }
+                None => break,
+            },
+        }
+    }
+
+    let _ = client_sender.send(ClientMessage::Close(None)).await;
+    let _ = upstream_sender.send(UpstreamMessage::Close(None)).await;
+}
+
+fn upstream_message(message: ClientMessage) -> Option<UpstreamMessage> {
+    match message {
+        ClientMessage::Text(text) => Some(UpstreamMessage::Text(text.to_string().into())),
+        ClientMessage::Binary(bytes) => Some(UpstreamMessage::Binary(bytes.to_vec().into())),
+        ClientMessage::Ping(bytes) => Some(UpstreamMessage::Ping(bytes.to_vec().into())),
+        ClientMessage::Pong(bytes) => Some(UpstreamMessage::Pong(bytes.to_vec().into())),
+        ClientMessage::Close(frame) => Some(UpstreamMessage::Close(frame.map(|frame| {
+            UpstreamCloseFrame {
+                code: CloseCode::from(frame.code),
+                reason: frame.reason.to_string().into(),
+            }
+        }))),
+    }
+}
+
+fn client_message(message: UpstreamMessage) -> Option<ClientMessage> {
+    match message {
+        UpstreamMessage::Text(text) => Some(ClientMessage::Text(text.to_string().into())),
+        UpstreamMessage::Binary(bytes) => Some(ClientMessage::Binary(bytes.to_vec().into())),
+        UpstreamMessage::Ping(bytes) => Some(ClientMessage::Ping(bytes.to_vec().into())),
+        UpstreamMessage::Pong(bytes) => Some(ClientMessage::Pong(bytes.to_vec().into())),
+        UpstreamMessage::Close(frame) => {
+            Some(ClientMessage::Close(frame.map(|frame| ClientCloseFrame {
+                code: frame.code.into(),
+                reason: frame.reason.to_string().into(),
+            })))
+        }
+        UpstreamMessage::Frame(_) => None,
+    }
 }
 
 // Convert the selected server URL to the origin used when rewriting Origin and Referer.
@@ -442,13 +659,270 @@ pub async fn proxy(
 mod tests {
     use super::{
         apply_proxy_auth, build_upstream_origin, build_upstream_request, build_upstream_url,
-        ProxyAppState, ProxyAuth,
+        build_upstream_websocket_url, build_websocket_request, proxy, proxy_websocket,
+        websocket_header, ProxyAppState, ProxyAuth,
     };
     use axum::{
         body::Bytes,
-        http::{header, HeaderMap, HeaderValue},
+        extract::{
+            ws::{Message as ServerMessage, WebSocketUpgrade},
+            State,
+        },
+        http::{header, HeaderMap, HeaderValue, StatusCode},
+        response::{IntoResponse, Response},
+        routing::{any, get},
+        Router,
     };
+    use futures_util::{SinkExt, StreamExt};
     use reqwest::{Client, Method};
+    use std::{net::SocketAddr, sync::Mutex};
+    use tokio::net::TcpListener;
+    use tokio_tungstenite::{
+        connect_async,
+        tungstenite::{Error as WebSocketError, Message},
+    };
+
+    #[derive(Clone, Default)]
+    struct CapturedRequests(std::sync::Arc<Mutex<Vec<(String, String, String)>>>);
+
+    async fn mock_socket(
+        State(captured): State<CapturedRequests>,
+        headers: HeaderMap,
+        uri: axum::http::Uri,
+        websocket: WebSocketUpgrade,
+    ) -> Response {
+        let cookie = headers
+            .get(header::COOKIE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        let origin = headers
+            .get(header::ORIGIN)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        captured
+            .0
+            .lock()
+            .unwrap()
+            .push((uri.to_string(), cookie, origin));
+
+        websocket
+            .on_upgrade(|mut socket| async move {
+                while let Some(Ok(message)) = socket.recv().await {
+                    if matches!(message, ServerMessage::Close(_)) {
+                        break;
+                    }
+                    if socket.send(message).await.is_err() {
+                        break;
+                    }
+                }
+            })
+            .into_response()
+    }
+
+    async fn mock_health_with_state(State(_captured): State<CapturedRequests>) -> &'static str {
+        "http proxy is still available"
+    }
+
+    async fn reject_socket() -> impl IntoResponse {
+        (StatusCode::BAD_REQUEST, "Invalid session")
+    }
+
+    async fn spawn_test_server(router: Router) -> (SocketAddr, tokio::task::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        (address, task)
+    }
+
+    #[test]
+    fn websocket_upstream_url_keeps_server_prefix_and_query() {
+        assert_eq!(
+            build_upstream_websocket_url(
+                "https://romm.local/base/",
+                Some("EIO=4&transport=websocket"),
+            )
+            .unwrap(),
+            "wss://romm.local/base/ws/socket.io/?EIO=4&transport=websocket"
+        );
+        assert_eq!(
+            build_upstream_websocket_url("http://romm.local", None).unwrap(),
+            "ws://romm.local/ws/socket.io/"
+        );
+    }
+
+    #[test]
+    fn websocket_request_forwards_proxy_auth_and_rewrites_origin() {
+        let mut incoming = HeaderMap::new();
+        incoming.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("tauri://localhost"),
+        );
+        let auth = ProxyAuth {
+            session: Some("session-value".to_string()),
+            csrf: Some("csrf-value".to_string()),
+            bearer: None,
+        };
+
+        let request = build_websocket_request(
+            "wss://romm.local/ws/socket.io/?EIO=4",
+            Some("https://romm.local"),
+            &incoming,
+            auth,
+        )
+        .unwrap();
+
+        assert_eq!(
+            request.headers().get(websocket_header::COOKIE).unwrap(),
+            "romm_session=session-value; romm_csrftoken=csrf-value"
+        );
+        assert_eq!(request.headers().get("x-csrftoken").unwrap(), "csrf-value");
+        assert_eq!(
+            request.headers().get(websocket_header::ORIGIN).unwrap(),
+            "https://romm.local"
+        );
+        assert_eq!(
+            request.uri().to_string(),
+            "wss://romm.local/ws/socket.io/?EIO=4"
+        );
+    }
+
+    #[test]
+    fn websocket_request_forwards_session_with_saved_bearer_token() {
+        let incoming = HeaderMap::new();
+        let auth = ProxyAuth {
+            session: Some("session-value".to_string()),
+            csrf: Some("csrf-value".to_string()),
+            bearer: Some("rmm_saved-token".to_string()),
+        };
+
+        let request = build_websocket_request(
+            "wss://romm.local/ws/socket.io/?EIO=4",
+            None,
+            &incoming,
+            auth,
+        )
+        .unwrap();
+
+        assert_eq!(
+            request
+                .headers()
+                .get(websocket_header::AUTHORIZATION)
+                .unwrap(),
+            "Bearer rmm_saved-token"
+        );
+        assert_eq!(
+            request.headers().get(websocket_header::COOKIE).unwrap(),
+            "romm_session=session-value; romm_csrftoken=csrf-value"
+        );
+        assert_eq!(request.headers().get("x-csrftoken").unwrap(), "csrf-value");
+    }
+
+    #[test]
+    fn websocket_request_preserves_incoming_authorization_without_a_saved_token() {
+        let mut incoming = HeaderMap::new();
+        incoming.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_static("Bearer browser-token"),
+        );
+
+        let request = build_websocket_request(
+            "ws://romm.local/ws/socket.io/",
+            None,
+            &incoming,
+            ProxyAuth::default(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            request
+                .headers()
+                .get(websocket_header::AUTHORIZATION)
+                .unwrap(),
+            "Bearer browser-token"
+        );
+    }
+
+    #[tokio::test]
+    async fn websocket_proxy_authenticates_and_relays_while_http_proxy_still_works() {
+        let captured = CapturedRequests::default();
+        let upstream = Router::new()
+            .route("/ws/socket.io/", get(mock_socket))
+            .route("/api/health", get(mock_health_with_state))
+            .with_state(captured.clone());
+        let (upstream_address, upstream_task) = spawn_test_server(upstream).await;
+
+        let state = ProxyAppState::new();
+        *state.target.write().unwrap() = format!("http://{upstream_address}");
+        *state.auth.write().unwrap() = ProxyAuth {
+            session: Some("proxy-session".to_string()),
+            csrf: Some("proxy-csrf".to_string()),
+            bearer: None,
+        };
+        let proxy = Router::new()
+            .route("/ws/socket.io/", get(proxy_websocket))
+            .route("/{*rest}", any(proxy))
+            .with_state(state);
+        let (proxy_address, proxy_task) = spawn_test_server(proxy).await;
+
+        let websocket_url = format!("ws://{proxy_address}/ws/socket.io/?EIO=4&transport=websocket");
+        let (mut websocket, response) = connect_async(websocket_url).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SWITCHING_PROTOCOLS);
+        websocket
+            .send(Message::Text("2probe".into()))
+            .await
+            .unwrap();
+        assert_eq!(
+            websocket.next().await.unwrap().unwrap(),
+            Message::Text("2probe".into())
+        );
+
+        let requests = captured.0.lock().unwrap().clone();
+        assert_eq!(requests[0].0, "/ws/socket.io/?EIO=4&transport=websocket");
+        assert_eq!(
+            requests[0].1,
+            "romm_session=proxy-session; romm_csrftoken=proxy-csrf"
+        );
+        assert_eq!(requests[0].2, format!("http://{upstream_address}"));
+
+        let health = reqwest::get(format!("http://{proxy_address}/api/health"))
+            .await
+            .unwrap();
+        assert_eq!(health.status(), StatusCode::OK);
+        assert_eq!(
+            health.text().await.unwrap(),
+            "http proxy is still available"
+        );
+
+        upstream_task.abort();
+        proxy_task.abort();
+    }
+
+    #[tokio::test]
+    async fn websocket_proxy_returns_upstream_handshake_errors() {
+        let upstream = Router::new().route("/ws/socket.io/", get(reject_socket));
+        let (upstream_address, upstream_task) = spawn_test_server(upstream).await;
+        let state = ProxyAppState::new();
+        *state.target.write().unwrap() = format!("http://{upstream_address}");
+        let proxy = Router::new()
+            .route("/ws/socket.io/", get(proxy_websocket))
+            .with_state(state);
+        let (proxy_address, proxy_task) = spawn_test_server(proxy).await;
+
+        let result = connect_async(format!("ws://{proxy_address}/ws/socket.io/")).await;
+        match result {
+            Err(WebSocketError::Http(response)) => {
+                assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+            }
+            other => panic!("expected the upstream HTTP rejection, got {other:?}"),
+        }
+
+        upstream_task.abort();
+        proxy_task.abort();
+    }
 
     fn build_auth_request(
         headers: &HeaderMap,
