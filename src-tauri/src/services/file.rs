@@ -1,6 +1,11 @@
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
-use std::{env, fs::exists, path::PathBuf, process::Command};
+use std::{
+    env,
+    fs::exists,
+    path::{Component, Path, PathBuf},
+    process::Command,
+};
 
 use crate::enums::error::Error;
 
@@ -14,6 +19,11 @@ impl FileService {
         let is_downloaded = exists(format!("{download_directory}/{platform_slug}/{file_name}"))?;
 
         Ok(is_downloaded)
+    }
+
+    pub fn delete_downloaded_rom(file_name: String, platform_slug: String) -> Result<(), Error> {
+        let download_directory = PathBuf::from(DownloaderService::get_roms_download_path()?);
+        delete_downloaded_rom_from(&download_directory, &platform_slug, &file_name)
     }
 
     pub fn open_directory(path: String) -> Result<(), Error> {
@@ -77,5 +87,169 @@ impl FileService {
         reader.read_to_end(&mut content)?;
 
         Ok(content)
+    }
+}
+
+fn delete_downloaded_rom_from(
+    download_directory: &Path,
+    platform_slug: &str,
+    file_name: &str,
+) -> Result<(), Error> {
+    validate_path_component(platform_slug)?;
+    validate_path_component(file_name)?;
+
+    let Some(canonical_root) =
+        canonical_download_path(download_directory, None, DownloadPathKind::Directory)?
+    else {
+        return Ok(());
+    };
+
+    let Some(canonical_platform) = canonical_download_path(
+        &download_directory.join(platform_slug),
+        Some(&canonical_root),
+        DownloadPathKind::Directory,
+    )?
+    else {
+        return Ok(());
+    };
+
+    let Some(canonical_file) = canonical_download_path(
+        &canonical_platform.join(file_name),
+        Some(&canonical_root),
+        DownloadPathKind::File,
+    )?
+    else {
+        return Ok(());
+    };
+
+    match fs::remove_file(canonical_file) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum DownloadPathKind {
+    Directory,
+    File,
+}
+
+fn canonical_download_path(
+    path: &Path,
+    download_root: Option<&Path>,
+    kind: DownloadPathKind,
+) -> Result<Option<PathBuf>, Error> {
+    let metadata = match download_root {
+        Some(_) => fs::symlink_metadata(path),
+        None => fs::metadata(path),
+    };
+    let metadata = match metadata {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+
+    if download_root.is_some() && metadata.file_type().is_symlink() {
+        return Err(invalid_download_path());
+    }
+    match kind {
+        DownloadPathKind::Directory if !metadata.is_dir() => {
+            return Err(invalid_download_path());
+        }
+        DownloadPathKind::File if !metadata.is_file() => {
+            return Err(invalid_download_path());
+        }
+        _ => {}
+    }
+
+    let canonical_path = path.canonicalize()?;
+    if let Some(download_root) = download_root {
+        if !canonical_path.starts_with(download_root) {
+            return Err(invalid_download_path());
+        }
+    }
+
+    Ok(Some(canonical_path))
+}
+
+fn validate_path_component(value: &str) -> Result<(), Error> {
+    let mut components = Path::new(value).components();
+    if value.is_empty()
+        || value.contains('/')
+        || value.contains('\\')
+        || !matches!(components.next(), Some(Component::Normal(_)))
+        || components.next().is_some()
+    {
+        return Err(invalid_download_path());
+    }
+
+    Ok(())
+}
+
+fn invalid_download_path() -> Error {
+    Error::InternalServer("Invalid downloaded ROM path.".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use tempfile::tempdir;
+
+    use super::delete_downloaded_rom_from;
+
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn removes_only_the_requested_rom_file() {
+        let temp = tempdir().unwrap();
+        let platform = temp.path().join("snes");
+        fs::create_dir(&platform).unwrap();
+        let rom = platform.join("game.sfc");
+        let other = platform.join("other.sfc");
+        fs::write(&rom, b"rom").unwrap();
+        fs::write(&other, b"other").unwrap();
+
+        delete_downloaded_rom_from(temp.path(), "snes", "game.sfc").unwrap();
+
+        assert!(!rom.exists());
+        assert!(other.exists());
+    }
+
+    #[test]
+    fn treats_a_missing_file_or_platform_directory_as_already_deleted() {
+        let temp = tempdir().unwrap();
+
+        delete_downloaded_rom_from(temp.path(), "snes", "game.sfc").unwrap();
+
+        fs::create_dir(temp.path().join("snes")).unwrap();
+        delete_downloaded_rom_from(temp.path(), "snes", "game.sfc").unwrap();
+    }
+
+    #[test]
+    fn rejects_path_components_that_could_escape_the_download_directory() {
+        let temp = tempdir().unwrap();
+
+        assert!(delete_downloaded_rom_from(temp.path(), "../outside", "game.sfc").is_err());
+        assert!(delete_downloaded_rom_from(temp.path(), "snes", "../outside").is_err());
+        assert!(delete_downloaded_rom_from(temp.path(), "snes", "/outside").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_a_platform_directory_symlinked_outside_the_download_directory() {
+        let temp = tempdir().unwrap();
+        let outside = temp.path().join("outside");
+        let downloads = temp.path().join("downloads");
+        fs::create_dir(&outside).unwrap();
+        fs::create_dir(&downloads).unwrap();
+        let rom = outside.join("game.sfc");
+        fs::write(&rom, b"rom").unwrap();
+        symlink(&outside, downloads.join("snes")).unwrap();
+
+        assert!(delete_downloaded_rom_from(&downloads, "snes", "game.sfc").is_err());
+        assert!(rom.exists());
     }
 }

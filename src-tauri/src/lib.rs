@@ -15,7 +15,9 @@ use commands::asset::command_get_asset;
 use commands::auth::{command_clear_persistent_login, command_store_persistent_login};
 use commands::collection::command_get_collections;
 use commands::downloader::{command_cancel_download, command_download_rom};
-use commands::file::{command_is_file_downloaded, command_open_download_directory};
+use commands::file::{
+    command_delete_downloaded_rom, command_is_file_downloaded, command_open_download_directory,
+};
 use commands::platform::command_get_platforms;
 use commands::process::command_restart_app;
 use commands::retroarch::command_play_retroarch_game;
@@ -141,6 +143,7 @@ pub fn run() {
             command_download_rom,
             command_cancel_download,
             command_is_file_downloaded,
+            command_delete_downloaded_rom,
             command_open_download_directory,
             command_restart_app,
             command_play_retroarch_game,
