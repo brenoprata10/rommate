@@ -50,8 +50,14 @@ authentication, proxying, or connection behavior.
 
 `romm` is a separate repository pinned to a specific upstream commit. Read
 `romm/AGENTS.md` and `romm/CLAUDE.md` before editing it. In particular, Romm's
-active frontend is Vue 3 and its v2 UI lives under `romm/frontend/src/v2/`.
-Follow the relevant Romm frontend skill/instructions before making UI changes.
+active frontend is Vue 3 under `romm/frontend/src/`; also read
+`romm/frontend/AGENTS.md` before UI changes. Follow the relevant Romm frontend
+skill/instructions before making UI changes.
+
+Use the canonical submodule branch `rommate/romm-upstream-master-combined` for
+Romm development. It combines the user's three Rommate branches with official
+Romm `upstream/master`. See [docs/ROMM_SUBMODULE.md](docs/ROMM_SUBMODULE.md)
+for the branch history, update procedure, and desktop integration requirements.
 
 Keep the submodule relationship intact:
 
