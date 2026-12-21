@@ -261,10 +261,17 @@ impl RetroarchService {
         match self.runner {
             RetroarchRunner::FlatpakLinux => PathBuf::from("flatpak"),
             RetroarchRunner::NativeWindows => Path::new(self.config_path).join("retroarch.exe"),
-            RetroarchRunner::NativeMacOs => {
-                PathBuf::from("/Applications/RetroArch.app/Contents/MacOS/RetroArch")
-            }
+            RetroarchRunner::NativeMacOs => PathBuf::from("/usr/bin/open"),
             RetroarchRunner::NativeLinux => PathBuf::from("retroarch"),
+        }
+    }
+
+    fn runner_name(&self) -> &'static str {
+        match &self.runner {
+            RetroarchRunner::FlatpakLinux => "Flatpak/RetroArch",
+            RetroarchRunner::NativeLinux => "RetroArch (Linux)",
+            RetroarchRunner::NativeWindows => "RetroArch (Windows)",
+            RetroarchRunner::NativeMacOs => "RetroArch (macOS)",
         }
     }
 
@@ -358,22 +365,32 @@ impl RetroarchService {
                 &core_path,
                 format!("{download_dir}{}", self.rom_path.replace("/", "\\")).as_str(),
             ]),
-            RetroarchRunner::NativeMacOs | RetroarchRunner::NativeLinux => {
-                shell.command(&executable).args([
-                    "--fullscreen",
-                    "--appendconfig",
-                    &self.rommate_config_path,
-                    "-L",
-                    &core_path,
-                    format!("{download_dir}{}", self.rom_path).as_str(),
-                ])
-            }
+            RetroarchRunner::NativeMacOs => shell.command(&executable).args(macos_open_args(vec![
+                "--fullscreen".to_string(),
+                "--appendconfig".to_string(),
+                self.rommate_config_path.clone(),
+                "-L".to_string(),
+                core_path.clone(),
+                format!("{download_dir}{}", self.rom_path),
+            ])),
+            RetroarchRunner::NativeLinux => shell.command(&executable).args([
+                "--fullscreen",
+                "--appendconfig",
+                &self.rommate_config_path,
+                "-L",
+                &core_path,
+                format!("{download_dir}{}", self.rom_path).as_str(),
+            ]),
         };
 
         let output = match command.output().await {
             Ok(output) => output,
             Err(error) => {
-                let diagnostic = format!("Could not execute Flatpak/RetroArch: {error}\n");
+                let diagnostic = format!(
+                    "Could not execute {} at {}: {error}\n",
+                    self.runner_name(),
+                    executable
+                );
                 eprintln!("[RetroArch launch failure]\n{diagnostic}");
                 let log_note = self.record_launch_diagnostic(&diagnostic);
                 return Err(Error::InternalServer(format!("{log_note} {diagnostic}")));
@@ -389,17 +406,19 @@ impl RetroarchService {
                 stderr.trim()
             };
             let diagnostic = format!(
-                "Flatpak/RetroArch exited with status {:?}.\n\
+                "{} exited with {}.\n\
                  stdout:\n{}\n\
                  stderr:\n{}\n",
-                output.status.code(),
+                self.runner_name(),
+                exit_status_description(output.status.code()),
                 stdout.trim(),
                 stderr.trim()
             );
             eprintln!("[RetroArch launch failure]\n{diagnostic}");
             let log_note = self.record_launch_diagnostic(&diagnostic);
             return Err(Error::InternalServer(format!(
-                "{log_note} Flatpak/RetroArch output: {}",
+                "{log_note} {} output: {}",
+                self.runner_name(),
                 if details.is_empty() {
                     "no diagnostic output was produced"
                 } else {
@@ -410,6 +429,26 @@ impl RetroarchService {
 
         Ok(())
     }
+}
+
+fn macos_open_args(retroarch_args: Vec<String>) -> Vec<String> {
+    let mut args = vec![
+        "-W".to_string(),
+        "-n".to_string(),
+        "-a".to_string(),
+        "RetroArch".to_string(),
+        "--args".to_string(),
+    ];
+    args.extend(retroarch_args);
+    args
+}
+
+fn exit_status_description(code: Option<i32>) -> String {
+    if let Some(code) = code {
+        return format!("exit code {code}");
+    }
+
+    "termination without an exit code (possibly a signal)".to_string()
 }
 
 fn require_core_installed(installed: bool, core: &RetroarchCore) -> Result<(), Error> {
@@ -470,7 +509,10 @@ mod tests {
 
     use tempfile::tempdir;
 
-    use super::{require_core_installed, resolve_core_directory, RetroarchCore};
+    use super::{
+        exit_status_description, macos_open_args, require_core_installed, resolve_core_directory,
+        RetroarchCore,
+    };
 
     #[test]
     fn uses_the_core_directory_from_retroarch_config() {
@@ -527,6 +569,44 @@ mod tests {
                 if core == "Flycast"
         ));
         assert!(require_core_installed(true, &RetroarchCore::Flycast).is_ok());
+    }
+
+    #[test]
+    fn launches_macos_retroarch_through_launch_services() {
+        let args = macos_open_args(vec![
+            "--fullscreen".to_string(),
+            "--appendconfig".to_string(),
+            "/Users/test/rommate-config.cfg".to_string(),
+            "-L".to_string(),
+            "/Users/test/cores/mgba_libretro.dylib".to_string(),
+            "/Users/test/ROMs/game.gba".to_string(),
+        ]);
+
+        assert_eq!(
+            args,
+            vec![
+                "-W".to_string(),
+                "-n".to_string(),
+                "-a".to_string(),
+                "RetroArch".to_string(),
+                "--args".to_string(),
+                "--fullscreen".to_string(),
+                "--appendconfig".to_string(),
+                "/Users/test/rommate-config.cfg".to_string(),
+                "-L".to_string(),
+                "/Users/test/cores/mgba_libretro.dylib".to_string(),
+                "/Users/test/ROMs/game.gba".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn describes_termination_without_an_exit_code() {
+        assert_eq!(
+            exit_status_description(None),
+            "termination without an exit code (possibly a signal)"
+        );
+        assert_eq!(exit_status_description(Some(1)), "exit code 1");
     }
 
     #[test]
