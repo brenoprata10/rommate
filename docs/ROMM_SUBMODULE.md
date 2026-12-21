@@ -87,12 +87,68 @@ instead of selecting an older release tag. From the Rommate repository root:
 
 ```sh
 git -C romm status --short
+git -C romm switch rommate/romm-upstream-master-combined
 git -C romm fetch upstream master
-git -C romm switch --create --no-track rommate/romm-upstream-master upstream/master
+git -C romm merge upstream/master
 ```
 
-The fork's `master` remains unchanged, and the new branch will not default its
-push destination to official upstream. Compare the fork's Rommate-specific
-commits with the new base, port the required desktop integration, test it, and
-push explicitly to the Rommate fork before updating the parent repository's
-submodule pointer.
+Do not use plain `git pull` here: the combined branch tracks the Rommate fork,
+while this update must come from official `upstream/master`. Keep the fork's
+`master` unchanged.
+
+## Current canonical combined branch
+
+Use `rommate/romm-upstream-master-combined` inside `romm/` for ongoing RomM
+development. It tracks
+`origin/rommate/romm-upstream-master-combined` on the Rommate fork. Do not use
+the submodule's `master` or the earlier integration branches as work branches.
+
+The combined branch includes the histories from:
+
+- `master`
+- `rommate/romm-upstream-master`
+- `rommate/fix-socketio-websocket`
+- official `upstream/master`
+
+At the 2026-12-21 handoff, the submodule tip is `ee9bd4ec9`, based on official
+upstream `ac20b0010`. Parent commit `3656e32` points to that submodule tip. The
+branch has been pushed. The original branches were left intact; do not delete
+them unless the user asks. `rommate/romm-upstream-master-2026-12-21` is an
+intermediate branch that lacks the Socket.IO fix; use the combined branch
+instead.
+
+### Desktop integration to preserve
+
+- Server selection is Tauri-only. Persist the selected target, restore it
+  before initial API requests, and reload after first selection.
+- In Tauri, route HTTP API and resource requests through the local Rust proxy
+  on port `5080`, targeting the selected RomM server.
+- Route Socket.IO through the selected-server proxy using WebSocket transport.
+  The Rust proxy tunnels WebSockets at `/ws/socket.io`; verify the proxy and
+  session behavior before changing transport.
+- Preserve native downloads, RetroArch save/state sync, the desktop updater,
+  and normal browser RomM behavior.
+
+### Checks and publishing
+
+The active upstream frontend is under `romm/frontend/src`; read the current
+Romm repository and frontend instructions before editing it. Use Node 26 per
+`romm/frontend/.nvmrc` and run the relevant checks:
+
+```sh
+npm ci --prefix romm/frontend
+npm run typecheck --prefix romm/frontend
+npm run test --prefix romm/frontend
+npm run build --prefix romm/frontend
+```
+
+For locale changes, also run:
+
+```sh
+python3 romm/frontend/src/locales/check_i18n_locales.py
+python3 romm/frontend/src/locales/check_i18n_sorted.py
+```
+
+When publishing, push the submodule branch first, then update, commit, and push
+the parent `romm` gitlink. Do not commit, push, or delete branches unless the
+user asks.
