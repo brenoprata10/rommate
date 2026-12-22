@@ -39,7 +39,7 @@ impl FileService {
                 Command::new("open").arg(path).spawn()?;
             }
             "linux" => {
-                Command::new("xdg-open").arg(path).spawn()?;
+                return open_linux_directory(&path);
             }
             _ => {
                 return Err(Error::OSUnsupported());
@@ -88,6 +88,37 @@ impl FileService {
 
         Ok(content)
     }
+}
+
+fn open_linux_directory(path: &str) -> Result<(), Error> {
+    let desktop = env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    let is_kde = env::var_os("KDE_FULL_SESSION").is_some()
+        || desktop
+            .split(':')
+            .any(|name| name.eq_ignore_ascii_case("kde"));
+    let mut openers = Vec::new();
+
+    if is_kde {
+        openers.extend([("kioclient6", "exec"), ("kioclient5", "exec")]);
+    }
+    openers.extend([("xdg-open", ""), ("gio", "open")]);
+
+    for (program, action) in openers {
+        let mut command = Command::new(program);
+        if !action.is_empty() {
+            command.arg(action);
+        }
+        match command.arg(path).status() {
+            Ok(status) if status.success() => return Ok(()),
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => {}
+        }
+    }
+
+    Err(Error::InternalServer(
+        "Could not open directory with an available Linux file manager.".to_string(),
+    ))
 }
 
 fn delete_downloaded_rom_from(
