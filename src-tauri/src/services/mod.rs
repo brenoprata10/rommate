@@ -1,6 +1,7 @@
 pub mod collection;
 pub mod downloader;
 pub mod file;
+pub mod installed_rom_scan;
 pub mod platform;
 pub mod retroarch;
 pub mod rom;
