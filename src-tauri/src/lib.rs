@@ -101,6 +101,11 @@ pub fn run() {
                         header::PRAGMA,
                         header::RANGE,
                         HeaderName::from_static("x-csrftoken"),
+                        HeaderName::from_static("x-upload-platform"),
+                        HeaderName::from_static("x-upload-filename"),
+                        HeaderName::from_static("x-upload-total-size"),
+                        HeaderName::from_static("x-upload-total-chunks"),
+                        HeaderName::from_static("x-chunk-index"),
                     ]))
                     .expose_headers([header::RETRY_AFTER])
                     .allow_credentials(false);
