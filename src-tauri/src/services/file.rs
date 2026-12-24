@@ -104,7 +104,7 @@ fn open_linux_directory(path: &str) -> Result<(), Error> {
     openers.extend([("xdg-open", ""), ("gio", "open")]);
 
     for (program, action) in openers {
-        let mut command = Command::new(program);
+        let mut command = linux_opener_command(program);
         if !action.is_empty() {
             command.arg(action);
         }
@@ -119,6 +119,14 @@ fn open_linux_directory(path: &str) -> Result<(), Error> {
     Err(Error::InternalServer(
         "Could not open directory with an available Linux file manager.".to_string(),
     ))
+}
+
+fn linux_opener_command(program: &str) -> Command {
+    // AppImages add their bundled libraries to LD_LIBRARY_PATH. Don't leak that
+    // into host desktop tools, which may require newer system library versions.
+    let mut command = Command::new(program);
+    command.env_remove("LD_LIBRARY_PATH");
+    command
 }
 
 fn delete_downloaded_rom_from(
@@ -228,10 +236,19 @@ mod tests {
 
     use tempfile::tempdir;
 
-    use super::delete_downloaded_rom_from;
+    use super::{delete_downloaded_rom_from, linux_opener_command};
 
     #[cfg(unix)]
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn linux_opener_does_not_inherit_appimage_library_path() {
+        let command = linux_opener_command("xdg-open");
+
+        assert!(command
+            .get_envs()
+            .any(|(key, value)| key == "LD_LIBRARY_PATH" && value.is_none()));
+    }
 
     #[test]
     fn removes_only_the_requested_rom_file() {
