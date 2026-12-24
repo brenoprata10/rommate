@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod collection;
+pub mod downloaded_rom;
 pub mod hasheous;
 pub mod igdb;
 pub mod launchbox;

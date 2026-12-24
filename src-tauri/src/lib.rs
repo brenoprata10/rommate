@@ -16,7 +16,8 @@ use commands::auth::{command_clear_persistent_login, command_store_persistent_lo
 use commands::collection::command_get_collections;
 use commands::downloader::{command_cancel_download, command_download_rom};
 use commands::file::{
-    command_delete_downloaded_rom, command_is_file_downloaded, command_open_download_directory,
+    command_cancel_downloaded_rom_scan, command_delete_downloaded_rom, command_is_file_downloaded,
+    command_list_downloaded_roms, command_open_download_directory,
 };
 use commands::platform::command_get_platforms;
 use commands::process::command_restart_app;
@@ -34,6 +35,7 @@ use commands::user::{command_get_logged_in_user, command_get_users};
 use tokio_util::sync::CancellationToken;
 
 use crate::proxy::{get_target, proxy, proxy_websocket, set_target, ProxyAppState};
+use services::installed_rom_scan::InstalledRomScanService;
 
 const MAX_PROXY_REQUEST_BODY_BYTES: usize = 512 * 1024 * 1024;
 
@@ -58,6 +60,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(proxy_state.clone())
+        .manage(InstalledRomScanService::default())
         .setup(move |_app| {
             #[cfg(feature = "diagnostic-devtools")]
             if let Some(window) = _app.get_webview_window("main") {
@@ -143,6 +146,8 @@ pub fn run() {
             command_download_rom,
             command_cancel_download,
             command_is_file_downloaded,
+            command_list_downloaded_roms,
+            command_cancel_downloaded_rom_scan,
             command_delete_downloaded_rom,
             command_open_download_directory,
             command_restart_app,

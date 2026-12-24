@@ -1,4 +1,9 @@
-use crate::{enums::error::Error, services::file::FileService};
+use crate::{
+    enums::error::Error,
+    models::downloaded_rom::DownloadedRom,
+    services::{file::FileService, installed_rom_scan::InstalledRomScanService},
+};
+use tauri::State;
 
 #[tauri::command]
 pub async fn command_is_file_downloaded(
@@ -14,6 +19,23 @@ pub async fn command_delete_downloaded_rom(
     platform_slug: String,
 ) -> Result<(), Error> {
     FileService::delete_downloaded_rom(file_name, platform_slug)
+}
+
+#[tauri::command]
+pub async fn command_list_downloaded_roms(
+    scan_id: String,
+    scan_service: State<'_, InstalledRomScanService>,
+) -> Result<Option<Vec<DownloadedRom>>, Error> {
+    scan_service.scan(scan_id).await
+}
+
+#[tauri::command]
+pub async fn command_cancel_downloaded_rom_scan(
+    scan_id: String,
+    scan_service: State<'_, InstalledRomScanService>,
+) -> Result<(), Error> {
+    scan_service.cancel(&scan_id);
+    Ok(())
 }
 
 #[tauri::command]
