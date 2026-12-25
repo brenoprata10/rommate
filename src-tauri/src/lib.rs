@@ -7,14 +7,13 @@ use axum::{
 
 use std::collections::HashMap;
 use std::sync::Mutex;
-#[cfg(feature = "diagnostic-devtools")]
-use tauri::Manager;
 use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
 
 use commands::asset::command_get_asset;
 use commands::auth::{command_clear_persistent_login, command_store_persistent_login};
 use commands::collection::command_get_collections;
 use commands::downloader::{command_cancel_download, command_download_rom};
+use commands::external_link::command_open_external_url;
 use commands::file::{
     command_cancel_downloaded_rom_scan, command_delete_downloaded_rom, command_is_file_downloaded,
     command_list_downloaded_roms, command_open_download_directory,
@@ -35,7 +34,7 @@ use commands::user::{command_get_logged_in_user, command_get_users};
 use tokio_util::sync::CancellationToken;
 
 use crate::proxy::{get_target, proxy, proxy_websocket, set_target, ProxyAppState};
-use services::installed_rom_scan::InstalledRomScanService;
+use services::{external_link::ExternalLinkService, installed_rom_scan::InstalledRomScanService};
 
 const MAX_PROXY_REQUEST_BODY_BYTES: usize = 512 * 1024 * 1024;
 
@@ -61,11 +60,46 @@ pub fn run() {
     tauri::Builder::default()
         .manage(proxy_state.clone())
         .manage(InstalledRomScanService::default())
-        .setup(move |_app| {
+        .setup(move |app| {
+            let navigation_app = app.handle().clone();
+            let new_window_app = app.handle().clone();
+            let _main_window = tauri::WebviewWindowBuilder::new(
+                app,
+                "main",
+                tauri::WebviewUrl::App("/login".into()),
+            )
+            .title("Rommate")
+            .inner_size(1920.0, 1080.0)
+            .fullscreen(false)
+            .on_navigation(move |url| {
+                if ExternalLinkService::is_internal_app_url(url) {
+                    return true;
+                }
+                if ExternalLinkService::is_supported_external_url(url) {
+                    if let Err(error) = ExternalLinkService::open_external_url(&navigation_app, url)
+                    {
+                        eprintln!("Could not open external link: {error}");
+                    }
+                }
+                false
+            })
+            .on_new_window(move |url, _features| {
+                if ExternalLinkService::is_internal_app_url(&url) {
+                    return tauri::webview::NewWindowResponse::Allow;
+                }
+                if ExternalLinkService::is_supported_external_url(&url) {
+                    if let Err(error) =
+                        ExternalLinkService::open_external_url(&new_window_app, &url)
+                    {
+                        eprintln!("Could not open external link: {error}");
+                    }
+                }
+                tauri::webview::NewWindowResponse::Deny
+            })
+            .build()?;
+
             #[cfg(feature = "diagnostic-devtools")]
-            if let Some(window) = _app.get_webview_window("main") {
-                window.open_devtools();
-            }
+            _main_window.open_devtools();
 
             let listener = std::net::TcpListener::bind("127.0.0.1:5080")?;
             listener.set_nonblocking(true)?;
@@ -162,6 +196,7 @@ pub fn run() {
             command_delete_local_save_file,
             command_get_stats,
             command_get_sections,
+            command_open_external_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
