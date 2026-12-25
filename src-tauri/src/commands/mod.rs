@@ -2,6 +2,7 @@ pub mod asset;
 pub mod auth;
 pub mod collection;
 pub mod downloader;
+pub mod external_link;
 pub mod file;
 pub mod platform;
 pub mod process;

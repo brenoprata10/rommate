@@ -1,5 +1,6 @@
 pub mod collection;
 pub mod downloader;
+pub mod external_link;
 pub mod file;
 pub mod installed_rom_scan;
 pub mod platform;

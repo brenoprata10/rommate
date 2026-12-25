@@ -10,16 +10,6 @@
     "frontendDist": "../romm/frontend/dist"
   },
   "app": {
-    "windows": [
-      {
-        "title": "Rommate",
-        "fullscreen": false,
-        "width": 1920,
-        "height": 1080,
-	"label": "main",
-	"url": "/login"
-      }
-    ],
     "security": {
       "csp": null
     }
