@@ -221,7 +221,7 @@ impl RomService {
             DownloaderService::get_roms_download_path()?,
             rom.platform_fs_slug
         );
-        let file_path = format!("{file_directory}/{}", rom.fs_name);
+        let file_path = format!("{file_directory}/{}", rom.download_file_name());
 
         // Create directory path if it does not exist
         create_dir_all(&file_directory)?;

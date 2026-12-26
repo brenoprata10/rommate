@@ -115,7 +115,8 @@ fn scan_download_directory(
                 return Ok(None);
             }
             let entry = entry?;
-            if !entry.file_type()?.is_file() {
+            let file_type = entry.file_type()?;
+            if !file_type.is_file() && !file_type.is_dir() {
                 continue;
             }
             let Some(file_name) = entry.file_name().into_string().ok() else {
@@ -134,6 +135,7 @@ fn scan_download_directory(
             roms.push(DownloadedRom {
                 platform_slug: platform_slug.clone(),
                 file_name,
+                is_directory: file_type.is_dir(),
                 installed_at_ms,
             });
         }
@@ -152,23 +154,29 @@ mod tests {
     use super::scan_download_directory;
 
     #[test]
-    fn lists_files_one_level_below_each_platform() {
+    fn lists_files_and_directories_one_level_below_each_platform() {
         let temp = tempdir().unwrap();
         let platform = temp.path().join("snes");
         fs::create_dir(&platform).unwrap();
         fs::write(platform.join("game.sfc"), b"rom").unwrap();
-        fs::create_dir(platform.join("nested")).unwrap();
-        fs::write(platform.join("nested/hidden.sfc"), b"rom").unwrap();
+        fs::create_dir(platform.join("multi-disc")).unwrap();
+        fs::write(platform.join("multi-disc/disc-1.bin"), b"rom").unwrap();
         fs::write(temp.path().join("not-a-platform.txt"), b"ignore").unwrap();
 
         let roms = scan_download_directory(temp.path(), &CancellationToken::new())
             .unwrap()
             .unwrap();
 
-        assert_eq!(roms.len(), 1);
-        assert_eq!(roms[0].platform_slug, "snes");
-        assert_eq!(roms[0].file_name, "game.sfc");
-        assert!(roms[0].installed_at_ms.is_some());
+        assert_eq!(roms.len(), 2);
+        let file = roms.iter().find(|rom| rom.file_name == "game.sfc").unwrap();
+        assert_eq!(file.platform_slug, "snes");
+        assert!(!file.is_directory);
+        assert!(file.installed_at_ms.is_some());
+        let directory = roms
+            .iter()
+            .find(|rom| rom.file_name == "multi-disc")
+            .unwrap();
+        assert!(directory.is_directory);
     }
 
     #[test]

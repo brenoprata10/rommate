@@ -71,6 +71,20 @@ pub struct Rom {
     user_collections: Option<Vec<RomUserCollection>>,
 }
 
+impl Rom {
+    pub fn download_file_name(&self) -> String {
+        download_file_name(&self.fs_name, self.files.len() > 1)
+    }
+}
+
+fn download_file_name(fs_name: &str, has_multiple_files: bool) -> String {
+    if has_multiple_files {
+        format!("{fs_name}.zip")
+    } else {
+        fs_name.to_string()
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all(serialize = "camelCase"))]
 struct RomUserNote {
@@ -259,7 +273,17 @@ pub struct RomMetadatum {
 
 #[cfg(test)]
 mod tests {
-    use super::Rom;
+    use super::{download_file_name, Rom};
+
+    #[test]
+    fn names_multi_file_downloads_as_zip_archives() {
+        assert_eq!(download_file_name("game", true), "game.zip");
+    }
+
+    #[test]
+    fn keeps_single_file_download_names_unchanged() {
+        assert_eq!(download_file_name("game.sfc", false), "game.sfc");
+    }
 
     #[test]
     fn rom_deserializes_nullable_display_fields() {

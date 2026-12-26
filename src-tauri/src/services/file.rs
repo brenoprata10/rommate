@@ -2,7 +2,6 @@ use std::fs::{self, File};
 use std::io::{BufReader, Read};
 use std::{
     env,
-    fs::exists,
     path::{Component, Path, PathBuf},
     process::Command,
 };
@@ -14,11 +13,18 @@ use super::downloader::DownloaderService;
 pub struct FileService {}
 
 impl FileService {
-    pub async fn is_downloaded(file_name: String, platform_slug: String) -> Result<bool, Error> {
-        let download_directory = DownloaderService::get_roms_download_path()?;
-        let is_downloaded = exists(format!("{download_directory}/{platform_slug}/{file_name}"))?;
-
-        Ok(is_downloaded)
+    pub async fn is_downloaded(
+        file_name: String,
+        platform_slug: String,
+        is_multi_file: bool,
+    ) -> Result<bool, Error> {
+        let download_directory = PathBuf::from(DownloaderService::get_roms_download_path()?);
+        is_downloaded_rom_from(
+            &download_directory,
+            &platform_slug,
+            &file_name,
+            is_multi_file,
+        )
     }
 
     pub fn delete_downloaded_rom(file_name: String, platform_slug: String) -> Result<(), Error> {
@@ -137,35 +143,159 @@ fn delete_downloaded_rom_from(
     validate_path_component(platform_slug)?;
     validate_path_component(file_name)?;
 
-    let Some(canonical_root) =
-        canonical_download_path(download_directory, None, DownloadPathKind::Directory)?
+    let Some(resolved_download_root) =
+        resolve_download_path(download_directory, None, DownloadPathKind::Directory)?
     else {
         return Ok(());
     };
 
-    let Some(canonical_platform) = canonical_download_path(
+    let Some(resolved_platform_directory) = resolve_download_path(
         &download_directory.join(platform_slug),
-        Some(&canonical_root),
+        Some(&resolved_download_root),
         DownloadPathKind::Directory,
     )?
     else {
         return Ok(());
     };
 
-    let Some(canonical_file) = canonical_download_path(
-        &canonical_platform.join(file_name),
-        Some(&canonical_root),
+    let Some(resolved_file_path) = resolve_download_path(
+        &resolved_platform_directory.join(file_name),
+        Some(&resolved_download_root),
         DownloadPathKind::File,
     )?
     else {
         return Ok(());
     };
 
-    match fs::remove_file(canonical_file) {
+    match fs::remove_file(resolved_file_path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.into()),
     }
+}
+
+fn is_downloaded_rom_from(
+    download_directory: &Path,
+    platform_slug: &str,
+    file_name: &str,
+    is_multi_file: bool,
+) -> Result<bool, Error> {
+    validate_path_component(platform_slug)?;
+    validate_path_component(file_name)?;
+
+    let Some((resolved_download_root, resolved_platform_directory)) =
+        resolve_platform_download_directory(download_directory, platform_slug)?
+    else {
+        return Ok(false);
+    };
+
+    is_downloaded_rom_in_platform(
+        &resolved_platform_directory,
+        &resolved_download_root,
+        file_name,
+        is_multi_file,
+    )
+}
+
+fn resolve_platform_download_directory(
+    download_directory: &Path,
+    platform_slug: &str,
+) -> Result<Option<(PathBuf, PathBuf)>, Error> {
+    let Some(resolved_download_root) =
+        resolve_download_path(download_directory, None, DownloadPathKind::Directory)?
+    else {
+        return Ok(None);
+    };
+    let Some(resolved_platform_directory) = resolve_download_path(
+        &download_directory.join(platform_slug),
+        Some(&resolved_download_root),
+        DownloadPathKind::Directory,
+    )?
+    else {
+        return Ok(None);
+    };
+
+    Ok(Some((resolved_download_root, resolved_platform_directory)))
+}
+
+fn is_downloaded_rom_in_platform(
+    platform_directory: &Path,
+    resolved_download_root: &Path,
+    file_name: &str,
+    is_multi_file: bool,
+) -> Result<bool, Error> {
+    if downloaded_entry_exists(platform_directory, resolved_download_root, file_name)? {
+        return Ok(true);
+    }
+
+    if !is_multi_file {
+        return Ok(false);
+    }
+
+    let Some(extracted_directory) = extracted_multi_file_directory(file_name) else {
+        return Ok(false);
+    };
+
+    downloaded_entry_is_directory(
+        platform_directory,
+        resolved_download_root,
+        extracted_directory,
+    )
+}
+
+fn extracted_multi_file_directory(file_name: &str) -> Option<&str> {
+    let archive_path = Path::new(file_name);
+    let extension = archive_path.extension()?.to_str()?;
+    if !extension.eq_ignore_ascii_case("zip") {
+        return None;
+    }
+
+    archive_path.file_stem()?.to_str()
+}
+
+fn downloaded_entry_exists(
+    platform_directory: &Path,
+    resolved_download_root: &Path,
+    entry_name: &str,
+) -> Result<bool, Error> {
+    let path = platform_directory.join(entry_name);
+    let metadata = match fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+
+    if metadata.file_type().is_symlink() {
+        return Err(invalid_download_path());
+    }
+
+    let kind = if metadata.is_file() {
+        DownloadPathKind::File
+    } else if metadata.is_dir() {
+        DownloadPathKind::Directory
+    } else {
+        return Ok(false);
+    };
+
+    Ok(resolve_download_path(&path, Some(resolved_download_root), kind)?.is_some())
+}
+
+fn downloaded_entry_is_directory(
+    platform_directory: &Path,
+    resolved_download_root: &Path,
+    entry_name: &str,
+) -> Result<bool, Error> {
+    let path = platform_directory.join(entry_name);
+    let Some(resolved_path) = resolve_download_path(
+        &path,
+        Some(resolved_download_root),
+        DownloadPathKind::Directory,
+    )?
+    else {
+        return Ok(false);
+    };
+
+    Ok(resolved_path.is_dir())
 }
 
 #[derive(Clone, Copy)]
@@ -174,12 +304,12 @@ enum DownloadPathKind {
     File,
 }
 
-fn canonical_download_path(
+fn resolve_download_path(
     path: &Path,
-    download_root: Option<&Path>,
+    resolved_download_root: Option<&Path>,
     kind: DownloadPathKind,
 ) -> Result<Option<PathBuf>, Error> {
-    let metadata = match download_root {
+    let metadata = match resolved_download_root {
         Some(_) => fs::symlink_metadata(path),
         None => fs::metadata(path),
     };
@@ -189,7 +319,7 @@ fn canonical_download_path(
         Err(error) => return Err(error.into()),
     };
 
-    if download_root.is_some() && metadata.file_type().is_symlink() {
+    if resolved_download_root.is_some() && metadata.file_type().is_symlink() {
         return Err(invalid_download_path());
     }
     match kind {
@@ -202,14 +332,14 @@ fn canonical_download_path(
         _ => {}
     }
 
-    let canonical_path = path.canonicalize()?;
-    if let Some(download_root) = download_root {
-        if !canonical_path.starts_with(download_root) {
+    let resolved_path = path.canonicalize()?;
+    if let Some(resolved_download_root) = resolved_download_root {
+        if !resolved_path.starts_with(resolved_download_root) {
             return Err(invalid_download_path());
         }
     }
 
-    Ok(Some(canonical_path))
+    Ok(Some(resolved_path))
 }
 
 fn validate_path_component(value: &str) -> Result<(), Error> {
@@ -236,7 +366,7 @@ mod tests {
 
     use tempfile::tempdir;
 
-    use super::{delete_downloaded_rom_from, linux_opener_command};
+    use super::{delete_downloaded_rom_from, is_downloaded_rom_from, linux_opener_command};
 
     #[cfg(unix)]
     use std::os::unix::fs::symlink;
@@ -274,6 +404,40 @@ mod tests {
 
         fs::create_dir(temp.path().join("snes")).unwrap();
         delete_downloaded_rom_from(temp.path(), "snes", "game.sfc").unwrap();
+    }
+
+    #[test]
+    fn recognizes_an_extracted_multi_file_rom_after_its_archive_is_removed() {
+        let temp = tempdir().unwrap();
+        let platform = temp.path().join("gamecube");
+        fs::create_dir_all(platform.join("The Third Age")).unwrap();
+
+        assert!(
+            is_downloaded_rom_from(temp.path(), "gamecube", "The Third Age.zip", true).unwrap()
+        );
+    }
+
+    #[test]
+    fn recognizes_a_multi_file_zip_archive() {
+        let temp = tempdir().unwrap();
+        let platform = temp.path().join("gamecube");
+        fs::create_dir_all(&platform).unwrap();
+        fs::write(platform.join("The Third Age.zip"), b"archive").unwrap();
+
+        assert!(
+            is_downloaded_rom_from(temp.path(), "gamecube", "The Third Age.zip", true).unwrap()
+        );
+    }
+
+    #[test]
+    fn does_not_treat_a_single_file_archive_stem_directory_as_downloaded() {
+        let temp = tempdir().unwrap();
+        let platform = temp.path().join("gamecube");
+        fs::create_dir_all(platform.join("The Third Age")).unwrap();
+
+        assert!(
+            !is_downloaded_rom_from(temp.path(), "gamecube", "The Third Age.zip", false).unwrap()
+        );
     }
 
     #[test]
