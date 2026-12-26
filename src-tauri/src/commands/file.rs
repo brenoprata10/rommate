@@ -18,8 +18,9 @@ pub async fn command_is_file_downloaded(
 pub async fn command_delete_downloaded_rom(
     file_name: String,
     platform_slug: String,
+    is_multi_file: bool,
 ) -> Result<(), Error> {
-    FileService::delete_downloaded_rom(file_name, platform_slug)
+    FileService::delete_downloaded_rom(file_name, platform_slug, is_multi_file)
 }
 
 #[tauri::command]

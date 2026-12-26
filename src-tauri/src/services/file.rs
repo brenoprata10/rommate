@@ -27,9 +27,18 @@ impl FileService {
         )
     }
 
-    pub fn delete_downloaded_rom(file_name: String, platform_slug: String) -> Result<(), Error> {
+    pub fn delete_downloaded_rom(
+        file_name: String,
+        platform_slug: String,
+        is_multi_file: bool,
+    ) -> Result<(), Error> {
         let download_directory = PathBuf::from(DownloaderService::get_roms_download_path()?);
-        delete_downloaded_rom_from(&download_directory, &platform_slug, &file_name)
+        delete_downloaded_rom_from(
+            &download_directory,
+            &platform_slug,
+            &file_name,
+            is_multi_file,
+        )
     }
 
     pub fn open_directory(path: String) -> Result<(), Error> {
@@ -139,35 +148,79 @@ fn delete_downloaded_rom_from(
     download_directory: &Path,
     platform_slug: &str,
     file_name: &str,
+    is_multi_file: bool,
 ) -> Result<(), Error> {
     validate_path_component(platform_slug)?;
     validate_path_component(file_name)?;
 
-    let Some(resolved_download_root) =
-        resolve_download_path(download_directory, None, DownloadPathKind::Directory)?
+    let Some((resolved_download_root, resolved_platform_directory)) =
+        resolve_platform_download_directory(download_directory, platform_slug)?
     else {
         return Ok(());
     };
 
-    let Some(resolved_platform_directory) = resolve_download_path(
-        &download_directory.join(platform_slug),
-        Some(&resolved_download_root),
-        DownloadPathKind::Directory,
-    )?
+    let extracted_directory = if is_multi_file {
+        extracted_multi_file_directory(file_name)
+    } else {
+        None
+    };
+    remove_downloaded_entry(
+        &resolved_platform_directory,
+        &resolved_download_root,
+        file_name,
+        extracted_directory
+            .is_none()
+            .then_some(DownloadPathKind::File),
+    )?;
+    if let Some(extracted_directory) = extracted_directory {
+        remove_downloaded_entry(
+            &resolved_platform_directory,
+            &resolved_download_root,
+            extracted_directory,
+            Some(DownloadPathKind::Directory),
+        )?;
+    }
+
+    Ok(())
+}
+
+fn remove_downloaded_entry(
+    platform_directory: &Path,
+    resolved_download_root: &Path,
+    entry_name: &str,
+    kind: Option<DownloadPathKind>,
+) -> Result<(), Error> {
+    let path = platform_directory.join(entry_name);
+    let metadata = match fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    if metadata.file_type().is_symlink() {
+        return Err(invalid_download_path());
+    }
+
+    let entry_kind = if metadata.is_file() {
+        DownloadPathKind::File
+    } else if metadata.is_dir() {
+        DownloadPathKind::Directory
+    } else {
+        return Err(invalid_download_path());
+    };
+    if kind.is_some_and(|expected| expected != entry_kind) {
+        return Err(invalid_download_path());
+    }
+    let Some(resolved_path) =
+        resolve_download_path(&path, Some(resolved_download_root), entry_kind)?
     else {
         return Ok(());
     };
 
-    let Some(resolved_file_path) = resolve_download_path(
-        &resolved_platform_directory.join(file_name),
-        Some(&resolved_download_root),
-        DownloadPathKind::File,
-    )?
-    else {
-        return Ok(());
+    let result = match entry_kind {
+        DownloadPathKind::File => fs::remove_file(resolved_path),
+        DownloadPathKind::Directory => fs::remove_dir_all(resolved_path),
     };
-
-    match fs::remove_file(resolved_file_path) {
+    match result {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.into()),
@@ -298,7 +351,7 @@ fn downloaded_entry_is_directory(
     Ok(resolved_path.is_dir())
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum DownloadPathKind {
     Directory,
     File,
@@ -390,7 +443,7 @@ mod tests {
         fs::write(&rom, b"rom").unwrap();
         fs::write(&other, b"other").unwrap();
 
-        delete_downloaded_rom_from(temp.path(), "snes", "game.sfc").unwrap();
+        delete_downloaded_rom_from(temp.path(), "snes", "game.sfc", false).unwrap();
 
         assert!(!rom.exists());
         assert!(other.exists());
@@ -400,10 +453,45 @@ mod tests {
     fn treats_a_missing_file_or_platform_directory_as_already_deleted() {
         let temp = tempdir().unwrap();
 
-        delete_downloaded_rom_from(temp.path(), "snes", "game.sfc").unwrap();
+        delete_downloaded_rom_from(temp.path(), "snes", "game.sfc", false).unwrap();
 
         fs::create_dir(temp.path().join("snes")).unwrap();
-        delete_downloaded_rom_from(temp.path(), "snes", "game.sfc").unwrap();
+        delete_downloaded_rom_from(temp.path(), "snes", "game.sfc", false).unwrap();
+    }
+
+    #[test]
+    fn removes_multi_file_archive_and_extracted_directory() {
+        let temp = tempdir().unwrap();
+        let platform = temp.path().join("gamecube");
+        let extracted_directory = platform.join("The Third Age");
+        fs::create_dir_all(extracted_directory.join("disc")).unwrap();
+        let archive = platform.join("The Third Age.zip");
+        let disc = extracted_directory.join("disc/1.iso");
+        let other = platform.join("other.zip");
+        fs::write(&archive, b"archive").unwrap();
+        fs::write(&disc, b"disc").unwrap();
+        fs::write(&other, b"other").unwrap();
+
+        delete_downloaded_rom_from(temp.path(), "gamecube", "The Third Age.zip", true).unwrap();
+
+        assert!(!archive.exists());
+        assert!(!extracted_directory.exists());
+        assert!(other.exists());
+    }
+
+    #[test]
+    fn single_file_zip_deletion_does_not_remove_a_same_stem_directory() {
+        let temp = tempdir().unwrap();
+        let platform = temp.path().join("gamecube");
+        let extracted_directory = platform.join("The Third Age");
+        fs::create_dir_all(&extracted_directory).unwrap();
+        let archive = platform.join("The Third Age.zip");
+        fs::write(&archive, b"archive").unwrap();
+
+        delete_downloaded_rom_from(temp.path(), "gamecube", "The Third Age.zip", false).unwrap();
+
+        assert!(!archive.exists());
+        assert!(extracted_directory.exists());
     }
 
     #[test]
@@ -444,9 +532,9 @@ mod tests {
     fn rejects_path_components_that_could_escape_the_download_directory() {
         let temp = tempdir().unwrap();
 
-        assert!(delete_downloaded_rom_from(temp.path(), "../outside", "game.sfc").is_err());
-        assert!(delete_downloaded_rom_from(temp.path(), "snes", "../outside").is_err());
-        assert!(delete_downloaded_rom_from(temp.path(), "snes", "/outside").is_err());
+        assert!(delete_downloaded_rom_from(temp.path(), "../outside", "game.sfc", false).is_err());
+        assert!(delete_downloaded_rom_from(temp.path(), "snes", "../outside", false).is_err());
+        assert!(delete_downloaded_rom_from(temp.path(), "snes", "/outside", false).is_err());
     }
 
     #[cfg(unix)]
@@ -461,7 +549,7 @@ mod tests {
         fs::write(&rom, b"rom").unwrap();
         symlink(&outside, downloads.join("snes")).unwrap();
 
-        assert!(delete_downloaded_rom_from(&downloads, "snes", "game.sfc").is_err());
+        assert!(delete_downloaded_rom_from(&downloads, "snes", "game.sfc", false).is_err());
         assert!(rom.exists());
     }
 }
