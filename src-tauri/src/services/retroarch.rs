@@ -25,6 +25,7 @@ pub enum RetroarchCore {
     GenesisPlusGxWide,
     #[serde(rename = "pcsx_rearmed")]
     Pcsx,
+    Lrps2,
     Melonds,
     Melondsds,
     Mgba,
@@ -118,6 +119,7 @@ impl RetroarchService {
                     RetroarchCore::GenesisPlusGx => "genesis_plus_gx_libretro.so",
                     RetroarchCore::GenesisPlusGxWide => "genesis_plus_gx_wide_libretro.so",
                     RetroarchCore::Pcsx => "pcsx_rearmed_libretro.so",
+                    RetroarchCore::Lrps2 => "pcsx2_libretro.so",
                     RetroarchCore::Melonds => "melonds_libretro.so",
                     RetroarchCore::Melondsds => "melondsds_libretro.so",
                     RetroarchCore::Mgba => "mgba_libretro.so",
@@ -152,6 +154,7 @@ impl RetroarchService {
                     RetroarchCore::GenesisPlusGx => "genesis_plus_gx_libretro.so",
                     RetroarchCore::GenesisPlusGxWide => "genesis_plus_gx_wide_libretro.so",
                     RetroarchCore::Pcsx => "pcsx_rearmed_libretro.so",
+                    RetroarchCore::Lrps2 => "pcsx2_libretro.so",
                     RetroarchCore::Melonds => "melonds_libretro.so",
                     RetroarchCore::Melondsds => "melondsds_libretro.so",
                     RetroarchCore::Mgba => "mgba_libretro.so",
@@ -186,6 +189,7 @@ impl RetroarchService {
                     RetroarchCore::GenesisPlusGx => "genesis_plus_gx_libretro.dll",
                     RetroarchCore::GenesisPlusGxWide => "genesis_plus_gx_wide_libretro.dll",
                     RetroarchCore::Pcsx => "pcsx_rearmed_libretro.dll",
+                    RetroarchCore::Lrps2 => "pcsx2_libretro.dll",
                     RetroarchCore::Melonds => "melonds_libretro.dll",
                     RetroarchCore::Melondsds => "melondsds_libretro.dll",
                     RetroarchCore::Mgba => "mgba_libretro.dll",
@@ -220,6 +224,7 @@ impl RetroarchService {
                     RetroarchCore::GenesisPlusGx => "genesis_plus_gx_libretro.dylib",
                     RetroarchCore::GenesisPlusGxWide => "genesis_plus_gx_wide_libretro.dylib",
                     RetroarchCore::Pcsx => "pcsx_rearmed_libretro.dylib",
+                    RetroarchCore::Lrps2 => "pcsx2_libretro.dylib",
                     RetroarchCore::Melonds => "melonds_libretro.dylib",
                     RetroarchCore::Melondsds => "melondsds_libretro.dylib",
                     RetroarchCore::Mgba => "mgba_libretro.dylib",
@@ -511,7 +516,7 @@ mod tests {
 
     use super::{
         exit_status_description, macos_open_args, require_core_installed, resolve_core_directory,
-        RetroarchCore,
+        RetroarchCore, RetroarchRunner, RetroarchService,
     };
 
     #[test]
@@ -616,6 +621,7 @@ mod tests {
             ("genesis_plus_gx", RetroarchCore::GenesisPlusGx),
             ("genesis_plus_gx_wide", RetroarchCore::GenesisPlusGxWide),
             ("pcsx_rearmed", RetroarchCore::Pcsx),
+            ("lrps2", RetroarchCore::Lrps2),
             ("mupen64plus_next", RetroarchCore::Mupen64plusNext),
             ("parallel_n64", RetroarchCore::ParallelN64),
         ];
@@ -626,6 +632,27 @@ mod tests {
                 core
             );
             assert_eq!(serde_json::to_string(&core).unwrap(), format!("\"{id}\""));
+        }
+    }
+
+    #[test]
+    fn uses_the_lrps2_core_library_filename_for_each_platform() {
+        let platforms = [
+            (RetroarchRunner::NativeLinux, "pcsx2_libretro.so"),
+            (RetroarchRunner::NativeWindows, "pcsx2_libretro.dll"),
+            (RetroarchRunner::NativeMacOs, "pcsx2_libretro.dylib"),
+            (RetroarchRunner::FlatpakLinux, "pcsx2_libretro.so"),
+        ];
+
+        for (runner, expected_filename) in platforms {
+            let service = RetroarchService::new(
+                runner,
+                RetroarchCore::Lrps2,
+                String::new(),
+                1,
+                String::new(),
+            );
+            assert_eq!(service.core_filename, expected_filename);
         }
     }
 }
