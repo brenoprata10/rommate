@@ -51,7 +51,10 @@ current session and negotiates again before reconciling the conflict.
 Rommate reads the local save again. It uploads only when the save bytes or
 screenshot changed during play. The upload is recorded against the same device
 and sync session; a conflict preserves the local version before retrying
-negotiation. When enabled, the completed session also includes play duration.
+negotiation. After RetroArch exits, Rommate requests an incremental
+RetroAchievements progression refresh for the signed-in user. A refresh failure
+does not prevent save synchronization from completing. When enabled, the
+completed session also includes play duration.
 
 ## Request and file paths
 
@@ -70,7 +73,8 @@ negotiation. When enabled, the completed session also includes play duration.
 
 - `romm/frontend/src/services/retroarch.ts`: core and channel-save selection.
 - `romm/frontend/src/services/retroarchSaveSync.ts`: restore, device
-  negotiation, conflict handling, launch, and post-play upload.
+  negotiation, conflict handling, launch, post-play upload, and incremental
+  RetroAchievements refresh.
 - `romm/frontend/src/services/retroarchSaveSync.test.ts`: pre-launch restore,
   preservation of newer local saves, and device-sync behavior.
 - `src-tauri/src/commands/rom_save.rs` and
