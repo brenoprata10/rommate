@@ -31,10 +31,12 @@ use commands::rom_save::{
 use commands::stat::command_get_stats;
 use commands::suggestion_section::command_get_sections;
 use commands::user::{command_get_logged_in_user, command_get_users};
-use tokio_util::sync::CancellationToken;
 
 use crate::proxy::{get_target, proxy, proxy_websocket, set_target, ProxyAppState};
-use services::{external_link::ExternalLinkService, installed_rom_scan::InstalledRomScanService};
+use services::{
+    downloader::DownloadControl, external_link::ExternalLinkService,
+    installed_rom_scan::InstalledRomScanService,
+};
 
 const MAX_PROXY_REQUEST_BODY_BYTES: usize = 512 * 1024 * 1024;
 
@@ -48,7 +50,7 @@ mod romm;
 mod services;
 
 pub struct AppState {
-    pub downloads: HashMap<String, CancellationToken>,
+    pub downloads: HashMap<String, DownloadControl>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -165,7 +167,7 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
         .manage(Mutex::new(AppState {
-            downloads: HashMap::<String, CancellationToken>::new(),
+            downloads: HashMap::<String, DownloadControl>::new(),
         }))
         .plugin(tauri_plugin_store::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
