@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tauri_plugin_shell::ShellExt;
 
-use crate::{enums::error::Error, services::downloader::DownloaderService};
+use crate::{enums::error::Error, services::config::ConfigService};
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -25,6 +25,7 @@ pub enum RetroarchCore {
     GenesisPlusGxWide,
     #[serde(rename = "pcsx_rearmed")]
     Pcsx,
+    Lrps2,
     Melonds,
     Melondsds,
     Mgba,
@@ -95,7 +96,9 @@ impl RetroarchService {
     ) -> Self {
         let rommate_config_path = format!(
             "{}/rommate-config.cfg",
-            DownloaderService::get_config_path().expect("Config path must be available")
+            ConfigService::get_config_dir()
+                .expect("Config path must be available")
+                .display()
         );
 
         match runner {
@@ -118,6 +121,7 @@ impl RetroarchService {
                     RetroarchCore::GenesisPlusGx => "genesis_plus_gx_libretro.so",
                     RetroarchCore::GenesisPlusGxWide => "genesis_plus_gx_wide_libretro.so",
                     RetroarchCore::Pcsx => "pcsx_rearmed_libretro.so",
+                    RetroarchCore::Lrps2 => "pcsx2_libretro.so",
                     RetroarchCore::Melonds => "melonds_libretro.so",
                     RetroarchCore::Melondsds => "melondsds_libretro.so",
                     RetroarchCore::Mgba => "mgba_libretro.so",
@@ -152,6 +156,7 @@ impl RetroarchService {
                     RetroarchCore::GenesisPlusGx => "genesis_plus_gx_libretro.so",
                     RetroarchCore::GenesisPlusGxWide => "genesis_plus_gx_wide_libretro.so",
                     RetroarchCore::Pcsx => "pcsx_rearmed_libretro.so",
+                    RetroarchCore::Lrps2 => "pcsx2_libretro.so",
                     RetroarchCore::Melonds => "melonds_libretro.so",
                     RetroarchCore::Melondsds => "melondsds_libretro.so",
                     RetroarchCore::Mgba => "mgba_libretro.so",
@@ -186,6 +191,7 @@ impl RetroarchService {
                     RetroarchCore::GenesisPlusGx => "genesis_plus_gx_libretro.dll",
                     RetroarchCore::GenesisPlusGxWide => "genesis_plus_gx_wide_libretro.dll",
                     RetroarchCore::Pcsx => "pcsx_rearmed_libretro.dll",
+                    RetroarchCore::Lrps2 => "pcsx2_libretro.dll",
                     RetroarchCore::Melonds => "melonds_libretro.dll",
                     RetroarchCore::Melondsds => "melondsds_libretro.dll",
                     RetroarchCore::Mgba => "mgba_libretro.dll",
@@ -220,6 +226,7 @@ impl RetroarchService {
                     RetroarchCore::GenesisPlusGx => "genesis_plus_gx_libretro.dylib",
                     RetroarchCore::GenesisPlusGxWide => "genesis_plus_gx_wide_libretro.dylib",
                     RetroarchCore::Pcsx => "pcsx_rearmed_libretro.dylib",
+                    RetroarchCore::Lrps2 => "pcsx2_libretro.dylib",
                     RetroarchCore::Melonds => "melonds_libretro.dylib",
                     RetroarchCore::Melondsds => "melondsds_libretro.dylib",
                     RetroarchCore::Mgba => "mgba_libretro.dylib",
@@ -298,26 +305,28 @@ impl RetroarchService {
 
     async fn create_config_file(&self) -> Result<(), Error> {
         // Create directories path if it does not exist
-        create_dir_all(DownloaderService::get_config_path()?)?;
+        create_dir_all(ConfigService::get_config_dir()?)?;
 
         let mut file = File::create(&self.rommate_config_path)?;
 
         let platform_path = &self.rom_platform_path;
-        let save_download_path = DownloaderService::get_rom_save_dir(platform_path)?;
-        let state_download_path = DownloaderService::get_rom_state_dir(platform_path)?;
+        let save_download_path = ConfigService::get_rom_save_dir(platform_path)?;
+        let state_download_path = ConfigService::get_rom_state_dir(platform_path)?;
 
         file.write_all(
             format!(
                 "
-                savefile_directory = \"{save_download_path}\"
-                savestate_directory = \"{state_download_path}\"
+                savefile_directory = \"{}\"
+                savestate_directory = \"{}\"
                 sort_savefiles_enable = \"false\"
                 sort_savestates_enable = \"false\"
                 savestate_thumbnail_enable = \"true\"
                 savestate_auto_save = \"true\"
                 autosave_interval = \"0\"
                 video_screenshot_show_message = \"false\"
-            "
+            ",
+                save_download_path.display(),
+                state_download_path.display()
             )
             .as_bytes(),
         )?;
@@ -330,14 +339,10 @@ impl RetroarchService {
         let executable = self.emulator_executable();
         self.create_config_file().await?;
 
-        create_dir_all(DownloaderService::get_rom_save_dir(
-            &self.rom_platform_path,
-        )?)?;
-        create_dir_all(DownloaderService::get_rom_state_dir(
-            &self.rom_platform_path,
-        )?)?;
+        create_dir_all(ConfigService::get_rom_save_dir(&self.rom_platform_path)?)?;
+        create_dir_all(ConfigService::get_rom_state_dir(&self.rom_platform_path)?)?;
 
-        let download_dir = DownloaderService::get_roms_download_path()?;
+        let download_dir = ConfigService::get_roms_dir()?;
         let shell = app_handle.shell();
         let executable = executable.to_string_lossy().to_string();
         let core_path = self.core_path();
@@ -355,7 +360,7 @@ impl RetroarchService {
                     &self.rommate_config_path,
                     "-L",
                     &core_path,
-                    format!("{download_dir}{}", self.rom_path).as_str(),
+                    format!("{}{path}", download_dir.display(), path = self.rom_path).as_str(),
                 ]),
             RetroarchRunner::NativeWindows => shell.command(&executable).args([
                 "--fullscreen",
@@ -363,7 +368,12 @@ impl RetroarchService {
                 &self.rommate_config_path,
                 "-L",
                 &core_path,
-                format!("{download_dir}{}", self.rom_path.replace("/", "\\")).as_str(),
+                format!(
+                    "{}{}",
+                    download_dir.display(),
+                    self.rom_path.replace("/", "\\")
+                )
+                .as_str(),
             ]),
             RetroarchRunner::NativeMacOs => shell.command(&executable).args(macos_open_args(vec![
                 "--fullscreen".to_string(),
@@ -371,7 +381,7 @@ impl RetroarchService {
                 self.rommate_config_path.clone(),
                 "-L".to_string(),
                 core_path.clone(),
-                format!("{download_dir}{}", self.rom_path),
+                format!("{}{}", download_dir.display(), self.rom_path),
             ])),
             RetroarchRunner::NativeLinux => shell.command(&executable).args([
                 "--fullscreen",
@@ -379,7 +389,7 @@ impl RetroarchService {
                 &self.rommate_config_path,
                 "-L",
                 &core_path,
-                format!("{download_dir}{}", self.rom_path).as_str(),
+                format!("{}{}", download_dir.display(), self.rom_path).as_str(),
             ]),
         };
 
@@ -511,7 +521,7 @@ mod tests {
 
     use super::{
         exit_status_description, macos_open_args, require_core_installed, resolve_core_directory,
-        RetroarchCore,
+        RetroarchCore, RetroarchRunner, RetroarchService,
     };
 
     #[test]
@@ -616,6 +626,7 @@ mod tests {
             ("genesis_plus_gx", RetroarchCore::GenesisPlusGx),
             ("genesis_plus_gx_wide", RetroarchCore::GenesisPlusGxWide),
             ("pcsx_rearmed", RetroarchCore::Pcsx),
+            ("lrps2", RetroarchCore::Lrps2),
             ("mupen64plus_next", RetroarchCore::Mupen64plusNext),
             ("parallel_n64", RetroarchCore::ParallelN64),
         ];
@@ -626,6 +637,27 @@ mod tests {
                 core
             );
             assert_eq!(serde_json::to_string(&core).unwrap(), format!("\"{id}\""));
+        }
+    }
+
+    #[test]
+    fn uses_the_lrps2_core_library_filename_for_each_platform() {
+        let platforms = [
+            (RetroarchRunner::NativeLinux, "pcsx2_libretro.so"),
+            (RetroarchRunner::NativeWindows, "pcsx2_libretro.dll"),
+            (RetroarchRunner::NativeMacOs, "pcsx2_libretro.dylib"),
+            (RetroarchRunner::FlatpakLinux, "pcsx2_libretro.so"),
+        ];
+
+        for (runner, expected_filename) in platforms {
+            let service = RetroarchService::new(
+                runner,
+                RetroarchCore::Lrps2,
+                String::new(),
+                1,
+                String::new(),
+            );
+            assert_eq!(service.core_filename, expected_filename);
         }
     }
 }

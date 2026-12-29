@@ -19,7 +19,7 @@ pub struct Rom {
     hasheous_id: Option<u64>,
     tgdb_id: Option<u64>,
     platform_id: u16,
-    platform_slug: String,
+    pub platform_slug: String,
     pub platform_fs_slug: String,
     platform_custom_name: Option<String>,
     platform_display_name: String,
@@ -35,6 +35,7 @@ pub struct Rom {
     alternative_names: Vec<String>,
     youtube_video_id: Option<String>,
     pub metadatum: RomMetadatum,
+    pub save_target: Option<String>,
     igdb_metadata: Option<IgdbMetadata>,
     ss_metadata: Option<ScreenScrapperMetadata>,
     launchbox_metadata: Option<LaunchBoxMetadata>,
@@ -69,6 +70,20 @@ pub struct Rom {
     user_screenshots: Option<Vec<RomUserScreenshot>>,
     all_user_notes: Option<Vec<RomUserNote>>,
     user_collections: Option<Vec<RomUserCollection>>,
+}
+
+impl Rom {
+    pub fn download_file_name(&self) -> String {
+        download_file_name(&self.fs_name, self.files.len() > 1)
+    }
+}
+
+fn download_file_name(fs_name: &str, has_multiple_files: bool) -> String {
+    if has_multiple_files {
+        format!("{fs_name}.zip")
+    } else {
+        fs_name.to_string()
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -259,7 +274,17 @@ pub struct RomMetadatum {
 
 #[cfg(test)]
 mod tests {
-    use super::Rom;
+    use super::{download_file_name, Rom};
+
+    #[test]
+    fn names_multi_file_downloads_as_zip_archives() {
+        assert_eq!(download_file_name("game", true), "game.zip");
+    }
+
+    #[test]
+    fn keeps_single_file_download_names_unchanged() {
+        assert_eq!(download_file_name("game.sfc", false), "game.sfc");
+    }
 
     #[test]
     fn rom_deserializes_nullable_display_fields() {
@@ -301,6 +326,7 @@ mod tests {
                 "first_release_date": null,
                 "average_rating": null
             },
+            "save_target": "GZ2E",
             "igdb_metadata": null,
             "ss_metadata": null,
             "launchbox_metadata": null,
@@ -358,6 +384,7 @@ mod tests {
 
         assert_eq!(rom.name, None);
         assert_eq!(rom.platform_custom_name, None);
+        assert_eq!(rom.save_target.as_deref(), Some("GZ2E"));
         assert_eq!(rom.path_cover_small, None);
         assert_eq!(rom.path_cover_large, None);
         assert_eq!(rom.revision, None);

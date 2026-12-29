@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::{fs::create_dir_all, sync::Mutex};
-use tauri::{ipc::Channel, AppHandle, State};
+use tauri::{ipc::Channel, AppHandle, Manager, State};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -10,7 +10,10 @@ use crate::{
     AppState,
 };
 
-use super::downloader::DownloaderService;
+use super::{
+    config::ConfigService,
+    downloader::{DownloadControl, DownloaderService},
+};
 
 #[derive(Serialize, Deserialize)]
 pub struct RomPayload {
@@ -210,46 +213,102 @@ impl RomService {
         rom_id: i32,
         on_event: Channel<DownloadEvent>,
     ) -> Result<(), Error> {
-        on_event
-            .send(DownloadEvent::Waiting { id: id.clone() })
-            .unwrap();
-        let rom = RomService::get_rom_by_id(app_handle, rom_id).await?;
+        let cancellation_token = CancellationToken::new();
+        let (finished_sender, finished_receiver) = tokio::sync::watch::channel(false);
+        {
+            let mut app_state = state.lock().unwrap();
+            if app_state.downloads.contains_key(&id) {
+                return Err(Error::InternalServer(
+                    "A download with this ID is already active.".to_string(),
+                ));
+            }
+            app_state.downloads.insert(
+                id.clone(),
+                DownloadControl {
+                    cancellation_token: cancellation_token.clone(),
+                    finished: finished_receiver,
+                },
+            );
+        }
+
+        let _ = on_event.send(DownloadEvent::Waiting { id: id.clone() });
+        let task_app_handle = app_handle.clone();
+        tauri::async_runtime::spawn(async move {
+            let result = Self::download_rom_task(
+                &task_app_handle,
+                id.clone(),
+                rom_id,
+                on_event.clone(),
+                cancellation_token,
+            )
+            .await;
+
+            match result {
+                Ok(()) => {
+                    let _ = on_event.send(DownloadEvent::Finished { id: id.clone() });
+                }
+                Err(Error::DownloadCancelled(_)) => {
+                    let _ = on_event.send(DownloadEvent::Cancelled { id: id.clone() });
+                }
+                Err(_) => {
+                    let _ = on_event.send(DownloadEvent::Failed { id: id.clone() });
+                }
+            }
+
+            if let Some(state) = task_app_handle.try_state::<Mutex<AppState>>() {
+                state.lock().unwrap().downloads.remove(&id);
+            }
+            let _ = finished_sender.send(true);
+        });
+
+        Ok(())
+    }
+
+    async fn download_rom_task(
+        app_handle: &AppHandle,
+        id: String,
+        rom_id: i32,
+        on_event: Channel<DownloadEvent>,
+        cancellation_token: CancellationToken,
+    ) -> Result<(), Error> {
+        let rom = tokio::select! {
+            _ = cancellation_token.cancelled() => {
+                return Err(Error::DownloadCancelled(id));
+            }
+            rom = Self::get_rom_by_id(app_handle, rom_id) => rom?,
+        };
         let content_length = rom.fs_size_bytes;
         let file_url = format!("/api/roms/{}/content/{}", rom.id, rom.fs_name);
         let file_directory = format!(
             "{}/{}",
-            DownloaderService::get_roms_download_path()?,
+            ConfigService::get_roms_dir()?.display(),
             rom.platform_fs_slug
         );
-        let file_path = format!("{file_directory}/{}", rom.fs_name);
+        let file_path = format!("{file_directory}/{}", rom.download_file_name());
 
         // Create directory path if it does not exist
         create_dir_all(&file_directory)?;
 
-        let response = RommHttp::get(app_handle, &file_url)?
-            .send()
-            .await?
-            .error_for_status()?;
+        let request = RommHttp::get(app_handle, &file_url)?;
+        let response = tokio::select! {
+            _ = cancellation_token.cancelled() => {
+                return Err(Error::DownloadCancelled(id));
+            }
+            response = request.send() => response?.error_for_status()?,
+        };
         let content_length = response
             .content_length()
             .filter(|length| *length > 0)
             .unwrap_or(content_length);
 
-        let mut app_state = state.lock().unwrap();
-        let cancellation_token = CancellationToken::new();
-        app_state
-            .downloads
-            .insert(id.clone(), cancellation_token.clone());
-
-        tauri::async_runtime::spawn(DownloaderService::with_stream(
+        DownloaderService::with_stream(
             id,
             response,
             file_path,
             content_length,
             on_event,
             cancellation_token,
-        ));
-
-        Ok(())
+        )
+        .await
     }
 }

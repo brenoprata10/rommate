@@ -1,8 +1,8 @@
 # RetroArch Save Sync
 
-Rommate synchronizes RetroArch's local `.srm` save with RomM before and after a
-native game session. This document describes the frontend flow and the Tauri
-commands it uses.
+Rommate synchronizes local emulator saves with RomM before and after a native
+game session. The frontend shares one cloud-sync flow and selects local save
+handling by platform.
 
 ## Launch flow
 
@@ -14,9 +14,8 @@ commands it uses.
 3. The same response provides the current save in the user's own channel. It is
    considered as a restore candidate only when its snapshot is newer than the
    autosave and it has different content.
-4. `syncRetroarchSaveAndPlay()` in
-   `romm/frontend/src/services/retroarchSaveSync.ts` registers this installation
-   as a device and reads the local save using
+4. `syncSaveAndPlay()` in `romm/frontend/src/services/saveSync.ts`
+   registers this installation as a device and reads the local save using
    `command_read_local_save_file`.
 5. If the channel save is newer than the local file, Rommate archives the local
    copy, downloads the channel save, writes it locally, and confirms the
@@ -51,7 +50,10 @@ current session and negotiates again before reconciling the conflict.
 Rommate reads the local save again. It uploads only when the save bytes or
 screenshot changed during play. The upload is recorded against the same device
 and sync session; a conflict preserves the local version before retrying
-negotiation. When enabled, the completed session also includes play duration.
+negotiation. After RetroArch exits, Rommate requests an incremental
+RetroAchievements progression refresh for the signed-in user. A refresh failure
+does not prevent save synchronization from completing. When enabled, the
+completed session also includes play duration.
 
 ## Request and file paths
 
@@ -61,23 +63,32 @@ negotiation. When enabled, the completed session also includes play duration.
   CORS. The frontend development server uses Vite's proxy to the same Rust
   service.
 - Local save reads, writes, and deletes use Tauri commands. Saves are stored
-  under `~/Rommate/saves/<platform_fs_slug>/`; writes use a temporary file and
-  replace the destination only after the complete save has been written.
+  under the root returned by `ConfigService` (currently `~/Rommate`). SRM saves
+  use `saves/<platform_fs_slug>/`; GameCube GCI saves use
+  `saves/ngc/User/GC/<region>/Card A/<filename>.gci`. The GameCube save target
+  identifies the matching file and its title-ID region code selects the Dolphin
+  directory. Writes use a temporary file before replacing the destination.
 - A channel save's `download_path` is fetched through the shared API client,
   then its bytes are written locally before the device negotiation and launch.
 
 ## Relevant code and tests
 
 - `romm/frontend/src/services/retroarch.ts`: core and channel-save selection.
-- `romm/frontend/src/services/retroarchSaveSync.ts`: restore, device
-  negotiation, conflict handling, launch, and post-play upload.
-- `romm/frontend/src/services/retroarchSaveSync.test.ts`: pre-launch restore,
+- `romm/frontend/src/services/saveSync.ts`: restore and launch orchestration,
+  device negotiation, conflict decisions, post-play upload, and incremental
+  RetroAchievements refresh.
+- `romm/frontend/src/services/localSaveService.ts`: platform-specific local
+  save adapters and Tauri file commands.
+- `romm/frontend/src/services/cloudSaveService.ts`: RomM save transfers,
+  archival, channel restore, and snapshot promotion.
+- `romm/frontend/src/services/saveSync.test.ts`: pre-launch restore,
   preservation of newer local saves, and device-sync behavior.
 - `src-tauri/src/commands/rom_save.rs` and
   `src-tauri/src/services/rom_save.rs`: local save file commands and storage.
+- `src-tauri/src/services/config.rs`: Rommate root and derived paths.
 
 Run the focused frontend tests with:
 
 ```sh
-npm run test --prefix romm/frontend -- src/services/retroarchSaveSync.test.ts src/services/retroarch.test.ts
+npm run test --prefix romm/frontend -- src/services/saveSync.test.ts src/services/retroarch.test.ts
 ```

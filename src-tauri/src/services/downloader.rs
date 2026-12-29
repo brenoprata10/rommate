@@ -1,12 +1,15 @@
 use futures_util::StreamExt;
 use reqwest::Response;
 use std::{
-    fs::remove_file,
     sync::Mutex,
     time::{Duration, Instant},
 };
 use tauri::{ipc::Channel, State};
-use tokio::{fs::File, io::AsyncWriteExt};
+use tokio::{
+    fs::{self, File},
+    io::AsyncWriteExt,
+    sync::watch,
+};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -16,7 +19,13 @@ use crate::{
 
 pub struct DownloaderService {}
 
+pub struct DownloadControl {
+    pub cancellation_token: CancellationToken,
+    pub finished: watch::Receiver<bool>,
+}
+
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
+const PARTIAL_SUFFIX: &str = ".rommate-partial";
 
 impl DownloaderService {
     pub async fn with_stream(
@@ -27,10 +36,11 @@ impl DownloaderService {
         on_event: Channel<DownloadEvent>,
         cancellation_token: CancellationToken,
     ) -> Result<(), Error> {
+        let temporary_path = format!("{file_path}{PARTIAL_SUFFIX}");
         let result = Self::write_stream(
             id.clone(),
             response,
-            file_path.clone(),
+            temporary_path.clone(),
             content_length,
             on_event.clone(),
             cancellation_token,
@@ -39,16 +49,21 @@ impl DownloaderService {
 
         match result {
             Ok(()) => {
-                let _ = on_event.send(DownloadEvent::Finished { id });
-                Ok(())
+                match fs::remove_file(&file_path).await {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.into()),
+                }
+                match fs::rename(&temporary_path, &file_path).await {
+                    Ok(()) => Ok(()),
+                    Err(error) => {
+                        let _ = fs::remove_file(&temporary_path).await;
+                        Err(error.into())
+                    }
+                }
             }
             Err(error) => {
-                let _ = remove_file(&file_path);
-                if matches!(&error, Error::DownloadCancelled(_)) {
-                    let _ = on_event.send(DownloadEvent::Cancelled { id });
-                } else {
-                    let _ = on_event.send(DownloadEvent::Failed { id });
-                }
+                let _ = fs::remove_file(&temporary_path).await;
                 Err(error)
             }
         }
@@ -110,6 +125,7 @@ impl DownloaderService {
             }
         }
 
+        file.flush().await?;
         Ok(())
     }
 
@@ -130,75 +146,25 @@ impl DownloaderService {
         }
     }
 
-    pub fn get_download_path() -> Result<String, Error> {
-        let home_dir_path = match dirs::home_dir() {
-            Some(path) => Ok(path),
-            None => Err(Error::InternalServer(
-                "Could not retrieve home folder.".to_string(),
-            )),
-        }?;
-
-        Ok(format!(
-            "{}/Rommate",
-            home_dir_path
-                .to_str()
-                .expect("Failed to parse home dir to string.")
-        ))
-    }
-
-    pub fn get_config_path() -> Result<String, Error> {
-        let download_path = Self::get_download_path()?;
-
-        Ok(format!("{}/config", download_path))
-    }
-
-    pub fn get_saves_download_path() -> Result<String, Error> {
-        let download_path = Self::get_download_path()?;
-
-        Ok(format!("{}/saves", download_path))
-    }
-
-    pub fn get_rom_save_dir(platform_fs_slug: &str) -> Result<String, Error> {
-        Ok(format!(
-            "{}/{}",
-            DownloaderService::get_saves_download_path()?,
-            platform_fs_slug,
-        ))
-    }
-
-    pub fn get_state_download_path() -> Result<String, Error> {
-        let download_path = Self::get_download_path()?;
-
-        Ok(format!("{}/states", download_path))
-    }
-
-    pub fn get_rom_state_dir(platform_fs_slug: &str) -> Result<String, Error> {
-        Ok(format!(
-            "{}/{}",
-            DownloaderService::get_state_download_path()?,
-            platform_fs_slug,
-        ))
-    }
-
-    pub fn get_roms_download_path() -> Result<String, Error> {
-        let download_path = Self::get_download_path()?;
-
-        Ok(format!("{}/roms", download_path))
-    }
-
     pub async fn cancel_download(
         state: State<'_, Mutex<AppState>>,
         id: String,
     ) -> Result<(), Error> {
-        let mut state = state.lock().unwrap();
+        let mut finished = {
+            let state = state.lock().unwrap();
+            let Some(download) = state.downloads.get(&id) else {
+                return Ok(());
+            };
+            download.cancellation_token.cancel();
+            download.finished.clone()
+        };
 
-        if let Some(token) = state.downloads.get(&id) {
-            token.cancel();
-            state.downloads.remove(&id);
-            Ok(())
-        } else {
-            Err(Error::NotFound("Download ID not found.".to_string()))
+        while !*finished.borrow_and_update() {
+            if finished.changed().await.is_err() {
+                break;
+            }
         }
+        Ok(())
     }
 }
 

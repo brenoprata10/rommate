@@ -1,6 +1,6 @@
 [package]
 name = "rommate"
-version = "0.3.1"
+version = "0.3.2"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
@@ -21,6 +21,7 @@ diagnostic-devtools = ["tauri/devtools"]
 tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
+async-trait = "0.1"
 axum = { version = "0.8", features = ["ws"] }
 url = "2"
 tauri = { version = "2.13.1", features = [] }
