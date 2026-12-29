@@ -10,7 +10,10 @@ use crate::{
     AppState,
 };
 
-use super::downloader::{DownloadControl, DownloaderService};
+use super::{
+    config::ConfigService,
+    downloader::{DownloadControl, DownloaderService},
+};
 
 #[derive(Serialize, Deserialize)]
 pub struct RomPayload {
@@ -278,7 +281,7 @@ impl RomService {
         let file_url = format!("/api/roms/{}/content/{}", rom.id, rom.fs_name);
         let file_directory = format!(
             "{}/{}",
-            DownloaderService::get_roms_download_path()?,
+            ConfigService::get_roms_dir()?.display(),
             rom.platform_fs_slug
         );
         let file_path = format!("{file_directory}/{}", rom.download_file_name());

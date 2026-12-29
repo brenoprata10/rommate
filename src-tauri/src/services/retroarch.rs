@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tauri_plugin_shell::ShellExt;
 
-use crate::{enums::error::Error, services::downloader::DownloaderService};
+use crate::{enums::error::Error, services::config::ConfigService};
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -96,7 +96,9 @@ impl RetroarchService {
     ) -> Self {
         let rommate_config_path = format!(
             "{}/rommate-config.cfg",
-            DownloaderService::get_config_path().expect("Config path must be available")
+            ConfigService::get_config_dir()
+                .expect("Config path must be available")
+                .display()
         );
 
         match runner {
@@ -303,26 +305,28 @@ impl RetroarchService {
 
     async fn create_config_file(&self) -> Result<(), Error> {
         // Create directories path if it does not exist
-        create_dir_all(DownloaderService::get_config_path()?)?;
+        create_dir_all(ConfigService::get_config_dir()?)?;
 
         let mut file = File::create(&self.rommate_config_path)?;
 
         let platform_path = &self.rom_platform_path;
-        let save_download_path = DownloaderService::get_rom_save_dir(platform_path)?;
-        let state_download_path = DownloaderService::get_rom_state_dir(platform_path)?;
+        let save_download_path = ConfigService::get_rom_save_dir(platform_path)?;
+        let state_download_path = ConfigService::get_rom_state_dir(platform_path)?;
 
         file.write_all(
             format!(
                 "
-                savefile_directory = \"{save_download_path}\"
-                savestate_directory = \"{state_download_path}\"
+                savefile_directory = \"{}\"
+                savestate_directory = \"{}\"
                 sort_savefiles_enable = \"false\"
                 sort_savestates_enable = \"false\"
                 savestate_thumbnail_enable = \"true\"
                 savestate_auto_save = \"true\"
                 autosave_interval = \"0\"
                 video_screenshot_show_message = \"false\"
-            "
+            ",
+                save_download_path.display(),
+                state_download_path.display()
             )
             .as_bytes(),
         )?;
@@ -335,14 +339,10 @@ impl RetroarchService {
         let executable = self.emulator_executable();
         self.create_config_file().await?;
 
-        create_dir_all(DownloaderService::get_rom_save_dir(
-            &self.rom_platform_path,
-        )?)?;
-        create_dir_all(DownloaderService::get_rom_state_dir(
-            &self.rom_platform_path,
-        )?)?;
+        create_dir_all(ConfigService::get_rom_save_dir(&self.rom_platform_path)?)?;
+        create_dir_all(ConfigService::get_rom_state_dir(&self.rom_platform_path)?)?;
 
-        let download_dir = DownloaderService::get_roms_download_path()?;
+        let download_dir = ConfigService::get_roms_dir()?;
         let shell = app_handle.shell();
         let executable = executable.to_string_lossy().to_string();
         let core_path = self.core_path();
@@ -360,7 +360,7 @@ impl RetroarchService {
                     &self.rommate_config_path,
                     "-L",
                     &core_path,
-                    format!("{download_dir}{}", self.rom_path).as_str(),
+                    format!("{}{path}", download_dir.display(), path = self.rom_path).as_str(),
                 ]),
             RetroarchRunner::NativeWindows => shell.command(&executable).args([
                 "--fullscreen",
@@ -368,7 +368,12 @@ impl RetroarchService {
                 &self.rommate_config_path,
                 "-L",
                 &core_path,
-                format!("{download_dir}{}", self.rom_path.replace("/", "\\")).as_str(),
+                format!(
+                    "{}{}",
+                    download_dir.display(),
+                    self.rom_path.replace("/", "\\")
+                )
+                .as_str(),
             ]),
             RetroarchRunner::NativeMacOs => shell.command(&executable).args(macos_open_args(vec![
                 "--fullscreen".to_string(),
@@ -376,7 +381,7 @@ impl RetroarchService {
                 self.rommate_config_path.clone(),
                 "-L".to_string(),
                 core_path.clone(),
-                format!("{download_dir}{}", self.rom_path),
+                format!("{}{}", download_dir.display(), self.rom_path),
             ])),
             RetroarchRunner::NativeLinux => shell.command(&executable).args([
                 "--fullscreen",
@@ -384,7 +389,7 @@ impl RetroarchService {
                 &self.rommate_config_path,
                 "-L",
                 &core_path,
-                format!("{download_dir}{}", self.rom_path).as_str(),
+                format!("{}{}", download_dir.display(), self.rom_path).as_str(),
             ]),
         };
 

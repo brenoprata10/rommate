@@ -19,7 +19,7 @@ pub struct Rom {
     hasheous_id: Option<u64>,
     tgdb_id: Option<u64>,
     platform_id: u16,
-    platform_slug: String,
+    pub platform_slug: String,
     pub platform_fs_slug: String,
     platform_custom_name: Option<String>,
     platform_display_name: String,
@@ -35,6 +35,7 @@ pub struct Rom {
     alternative_names: Vec<String>,
     youtube_video_id: Option<String>,
     pub metadatum: RomMetadatum,
+    pub save_target: Option<String>,
     igdb_metadata: Option<IgdbMetadata>,
     ss_metadata: Option<ScreenScrapperMetadata>,
     launchbox_metadata: Option<LaunchBoxMetadata>,
@@ -325,6 +326,7 @@ mod tests {
                 "first_release_date": null,
                 "average_rating": null
             },
+            "save_target": "GZ2E",
             "igdb_metadata": null,
             "ss_metadata": null,
             "launchbox_metadata": null,
@@ -382,6 +384,7 @@ mod tests {
 
         assert_eq!(rom.name, None);
         assert_eq!(rom.platform_custom_name, None);
+        assert_eq!(rom.save_target.as_deref(), Some("GZ2E"));
         assert_eq!(rom.path_cover_small, None);
         assert_eq!(rom.path_cover_large, None);
         assert_eq!(rom.revision, None);

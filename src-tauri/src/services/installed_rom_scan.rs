@@ -1,16 +1,10 @@
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    sync::Arc,
-    sync::Mutex,
-    time::UNIX_EPOCH,
-};
+use std::{fs, path::Path, sync::Arc, sync::Mutex, time::UNIX_EPOCH};
 
 use tokio_util::sync::CancellationToken;
 
 use crate::{enums::error::Error, models::downloaded_rom::DownloadedRom};
 
-use super::downloader::DownloaderService;
+use super::config::ConfigService;
 
 #[derive(Default)]
 pub struct InstalledRomScanService {
@@ -30,7 +24,7 @@ struct ScanRequest {
 
 impl InstalledRomScanService {
     pub async fn scan(&self, scan_id: String) -> Result<Option<Vec<DownloadedRom>>, Error> {
-        let download_directory = PathBuf::from(DownloaderService::get_roms_download_path()?);
+        let download_directory = ConfigService::get_roms_dir()?;
         let request = Arc::new(ScanRequest {
             id: scan_id,
             cancellation_token: CancellationToken::new(),

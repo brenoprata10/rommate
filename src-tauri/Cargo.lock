@@ -3583,6 +3583,7 @@ dependencies = [
 name = "rommate"
 version = "0.3.1"
 dependencies = [
+ "async-trait",
  "axum",
  "base64 0.22.1",
  "chrono",

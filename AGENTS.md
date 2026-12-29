@@ -60,8 +60,8 @@ focused affected test file(s); do not also run the full test suite by default.
 For Rust changes, format-check and compile once after edits:
 
 ```sh
-npm run typecheck --prefix romm/frontend
-npm run test:agent --prefix romm/frontend -- <affected-test-file>
+npm --silent run typecheck --prefix romm/frontend
+npm --silent run test:agent --prefix romm/frontend -- <affected-test-file> --silent
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 cargo check --quiet --manifest-path src-tauri/Cargo.toml
 ```
