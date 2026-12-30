@@ -1,33 +1,20 @@
 [![GitHub all releases](https://img.shields.io/github/downloads/brenoprata10/rommate/total?logo=github)](https://github.com/brenoprata10/rommate/releases)
 
-# Welcome to Rommate!
+# Rommate
 
-A third party desktop application for [Romm](https://romm.app/) project, here are some cool features that are already supported:
-- Download roms directly from the app;
-- Check Retroachievements;
-- Read Rom Notes;
-- Search rom library;
-- Navigate through Platorms and Collections;
-- Visualize Saves/States;
-- Check rom scores;
+Rommate is a desktop app for [RomM](https://romm.app/). It brings RomM's interface to your computer, with game downloads and RetroArch support.
 
-## Things that will be added:
-**Retroarch**
-- Play roms with Retroarch;
-- Save/State sync when closing Retroarch;
-- Install cores when downloading a game;
+## What you can do
 
-**Windows**
-- Install games directly from the app
-- Sync saves;
+- Browse and search games, platforms, and collections.
+- Check game details, notes, scores, RetroAchievements, saves, and save states.
+- Download a game or a whole collection. Track progress, get notifications, and pick up downloads after reopening the app.
+- See which games are on your computer, open their folders, or remove them.
+- Play downloaded games with RetroArch. Supported systems include SNES, GBA, N64, Dreamcast, GameCube, Wii, DS, 3DS, PSP, PlayStation, PS2, and Genesis. You’ll need RetroArch and a compatible core.
+- Sync RetroArch saves with RomM, including `.srm` and GameCube `.gci` saves. RetroAchievements update after you play.
+- Get Rommate updates from inside the app.
 
-## Screenshots
-
-<img width="1712" height="1188" alt="image" src="https://github.com/user-attachments/assets/0df7b03a-1261-4e48-a47f-b000a3c77a13" />
-<img width="2196" height="1189" alt="image" src="https://github.com/user-attachments/assets/d4685ab3-c928-4945-86c3-d495e06e2703" />
-<img width="2199" height="1199" alt="image" src="https://github.com/user-attachments/assets/31ca3288-4362-465d-8e2a-4fe5d99d9d27" />
-
-
+You’ll need a RomM server to use Rommate. RetroArch is optional.
 
 ## Contribute
 This project is powered by:
