@@ -67,7 +67,11 @@ completed session also includes play duration.
   use `saves/<platform_fs_slug>/`; GameCube GCI saves use
   `saves/ngc/User/GC/<region>/Card A/<filename>.gci`. The GameCube save target
   identifies the matching file and its title-ID region code selects the Dolphin
-  directory. Writes use a temporary file before replacing the destination.
+  directory. Wii saves use `saves/wii/User/Wii/title/<save_target>/`, with the
+  metadata title IDs normalized to lowercase. The directory contents are sent
+  to RomM as a ZIP named after the ROM; restores validate and
+  unpack the ZIP into a staging directory before replacing that title's save
+  directory.
 - A channel save's `download_path` is fetched through the shared API client,
   then its bytes are written locally before the device negotiation and launch.
 
@@ -79,12 +83,14 @@ completed session also includes play duration.
   RetroAchievements refresh.
 - `romm/frontend/src/services/localSaveService.ts`: platform-specific local
   save adapters and Tauri file commands.
+- `romm/frontend/src/services/localSaveService.test.ts`: platform-specific
+  local-save command payloads.
 - `romm/frontend/src/services/cloudSaveService.ts`: RomM save transfers,
   archival, channel restore, and snapshot promotion.
 - `romm/frontend/src/services/saveSync.test.ts`: pre-launch restore,
   preservation of newer local saves, and device-sync behavior.
 - `src-tauri/src/commands/rom_save.rs` and
-  `src-tauri/src/services/rom_save.rs`: local save file commands and storage.
+  `src-tauri/src/services/rom_save/`: local save file commands and storage.
 - `src-tauri/src/services/config.rs`: Rommate root and derived paths.
 
 Run the focused frontend tests with:

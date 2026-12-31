@@ -46,6 +46,8 @@ tempfile = "3.27.0"
 base64 = "0.22.1"
 hex = "0.4"
 sha2 = "0.10"
+zip = { version = "8.2.0", default-features = false, features = ["deflate"] }
+zip-extensions = { version = "0.14.1", default-features = false, features = ["deflate"] }
 
 [dependencies.keyring]
 version = "3.6.3"
