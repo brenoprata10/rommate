@@ -8,6 +8,7 @@ pub mod platform;
 pub mod retroachievements;
 pub mod rom;
 pub mod screen_scrapper;
+pub mod simple_rom;
 pub mod stat;
 pub mod suggestion_section;
 pub mod user;

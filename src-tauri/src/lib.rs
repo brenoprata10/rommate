@@ -29,7 +29,7 @@ use commands::rom_save::{
     command_delete_local_save_file, command_read_local_save_file, command_write_local_save_file,
 };
 use commands::stat::command_get_stats;
-use commands::suggestion_section::command_get_sections;
+use commands::suggestion_section::{command_get_random_section, command_get_sections};
 use commands::user::{command_get_logged_in_user, command_get_users};
 
 use crate::proxy::{get_target, proxy, proxy_websocket, set_target, ProxyAppState};
@@ -198,6 +198,7 @@ pub fn run() {
             command_delete_local_save_file,
             command_get_stats,
             command_get_sections,
+            command_get_random_section,
             command_open_external_url,
         ])
         .run(tauri::generate_context!())

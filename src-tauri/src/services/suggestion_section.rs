@@ -18,6 +18,17 @@ pub struct SuggestionSectionService {}
 
 impl SuggestionSectionService {
     const LIMIT: u32 = 10;
+    const SECTION_KINDS: [&'static str; 9] = [
+        "favorite",
+        "verified",
+        "retroachievements",
+        "platform",
+        "collection",
+        "company",
+        "genre",
+        "playedRelated",
+        "favoriteRelated",
+    ];
 
     pub async fn get_sections(app_handle: &AppHandle) -> Result<Vec<SuggestionSection>, Error> {
         let (
@@ -60,32 +71,37 @@ impl SuggestionSectionService {
         Ok(sections)
     }
 
-    /* pub async fn get_section(
+    pub async fn get_random_section(
         app_handle: &AppHandle,
-        kind: SuggestionSectionKind,
-    ) -> Result<SuggestionSection, Error> {
-        let section = match kind {
-            SuggestionSectionKind::Collection => Self::get_collection_section(app_handle).await?,
-            SuggestionSectionKind::Company => Self::get_company_section(app_handle).await?,
-            SuggestionSectionKind::Favorite => Self::get_favorite_section(app_handle).await?,
-            SuggestionSectionKind::FavoriteRelated => {
-                Self::get_favorite_related_section(app_handle).await?
-            }
-            SuggestionSectionKind::Genre => Self::get_genre_section(app_handle).await?,
-            SuggestionSectionKind::Retroachievements => {
-                Self::get_retroachievements_section(app_handle).await?
-            }
-            SuggestionSectionKind::Platform { .. } => {
-                Self::get_platform_section(app_handle).await?
-            }
-            SuggestionSectionKind::PlayedRelated => {
-                Self::get_played_related_section(app_handle).await?
-            }
-            SuggestionSectionKind::Verified => Self::get_verified_section(app_handle).await?,
-        };
+        excluded_kinds: &[String],
+    ) -> Result<Option<SuggestionSection>, Error> {
+        let mut kinds: Vec<&str> = Self::SECTION_KINDS
+            .into_iter()
+            .filter(|kind| !excluded_kinds.iter().any(|excluded| excluded == kind))
+            .collect();
+        kinds.shuffle(&mut rng());
 
-        Ok(section)
-    }*/
+        for kind in kinds {
+            let section = match kind {
+                "collection" => Self::get_collection_section(app_handle).await?,
+                "company" => Self::get_company_section(app_handle).await?,
+                "favorite" => Self::get_favorite_section(app_handle).await?,
+                "favoriteRelated" => Self::get_favorite_related_section(app_handle).await?,
+                "genre" => Self::get_genre_section(app_handle).await?,
+                "platform" => Self::get_platform_section(app_handle).await?,
+                "playedRelated" => Self::get_played_related_section(app_handle).await?,
+                "retroachievements" => Self::get_retroachievements_section(app_handle).await?,
+                "verified" => Self::get_verified_section(app_handle).await?,
+                _ => continue,
+            };
+
+            if !section.items.is_empty() {
+                return Ok(Some(section));
+            }
+        }
+
+        Ok(None)
+    }
 
     pub async fn get_favorite_section(app_handle: &AppHandle) -> Result<SuggestionSection, Error> {
         let favorite_roms = Self::get_section_items(|pagination| {
