@@ -61,6 +61,10 @@ pub struct Rom {
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     missing_from_fs: bool,
+    #[serde(default, skip_serializing)]
+    is_physical: bool,
+    #[serde(default, skip_serializing)]
+    is_metadata_only: bool,
     merged_ra_metadata: Option<RetroAchievementsMetadata>,
     merged_screenshots: Option<Vec<String>>,
     siblings: Option<Vec<RomSiblings>>,
@@ -73,6 +77,10 @@ pub struct Rom {
 }
 
 impl Rom {
+    pub fn has_file_on_disk(&self) -> bool {
+        !self.missing_from_fs && !self.is_physical && !self.is_metadata_only
+    }
+
     pub fn download_file_name(&self) -> String {
         download_file_name(&self.fs_name, self.files.len() > 1)
     }
