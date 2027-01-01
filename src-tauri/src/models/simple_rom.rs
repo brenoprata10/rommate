@@ -20,19 +20,19 @@ impl Serialize for SimpleRom {
     {
         let value = serde_json::to_value(&self.0).map_err(S::Error::custom)?;
         let mut value = snake_case_keys(value);
-        add_playback_flags(&mut value, self.0.has_file_on_disk());
+        add_playback_flags(
+            &mut value,
+            self.0.has_file_on_disk(),
+            self.0.has_multiple_files(),
+        );
         value.serialize(serializer)
     }
 }
 
-fn add_playback_flags(value: &mut Value, has_file_on_disk: bool) {
+fn add_playback_flags(value: &mut Value, has_file_on_disk: bool, has_multiple_files: bool) {
     let Some(rom) = value.as_object_mut() else {
         return;
     };
-    let has_multiple_files = rom
-        .get("files")
-        .and_then(Value::as_array)
-        .is_some_and(|files| files.len() > 1);
     rom.insert("has_file_on_disk".into(), Value::Bool(has_file_on_disk));
     rom.insert("has_multiple_files".into(), Value::Bool(has_multiple_files));
 }
@@ -74,7 +74,7 @@ mod tests {
             "missing_from_fs": false,
             "files": [{"id": 1}, {"id": 2}]
         });
-        add_playback_flags(&mut rom, true);
+        add_playback_flags(&mut rom, true, true);
         assert_eq!(rom["has_file_on_disk"], true);
         assert_eq!(rom["has_multiple_files"], true);
     }
@@ -82,28 +82,9 @@ mod tests {
     #[test]
     fn missing_rom_has_no_playback_file() {
         let mut rom = json!({ "missing_from_fs": true, "files": [{"id": 1}] });
-        add_playback_flags(&mut rom, false);
+        add_playback_flags(&mut rom, false, false);
         assert_eq!(rom["has_file_on_disk"], false);
         assert_eq!(rom["has_multiple_files"], false);
-    }
-
-    #[test]
-    fn physical_and_metadata_only_roms_have_no_playback_file() {
-        let mut physical = json!({
-            "missing_from_fs": false,
-            "is_physical": true,
-            "is_metadata_only": false
-        });
-        add_playback_flags(&mut physical, false);
-        assert_eq!(physical["has_file_on_disk"], false);
-
-        let mut metadata_only = json!({
-            "missing_from_fs": false,
-            "is_physical": false,
-            "is_metadata_only": true
-        });
-        add_playback_flags(&mut metadata_only, false);
-        assert_eq!(metadata_only["has_file_on_disk"], false);
     }
 }
 

@@ -62,9 +62,9 @@ pub struct Rom {
     updated_at: DateTime<Utc>,
     missing_from_fs: bool,
     #[serde(default, skip_serializing)]
-    is_physical: bool,
+    has_multiple_files: bool,
     #[serde(default, skip_serializing)]
-    is_metadata_only: bool,
+    has_file_on_disk: bool,
     merged_ra_metadata: Option<RetroAchievementsMetadata>,
     merged_screenshots: Option<Vec<String>>,
     siblings: Option<Vec<RomSiblings>>,
@@ -78,7 +78,11 @@ pub struct Rom {
 
 impl Rom {
     pub fn has_file_on_disk(&self) -> bool {
-        !self.missing_from_fs && !self.is_physical && !self.is_metadata_only
+        self.has_file_on_disk
+    }
+
+    pub fn has_multiple_files(&self) -> bool {
+        self.has_multiple_files
     }
 
     pub fn download_file_name(&self) -> String {
@@ -360,6 +364,8 @@ mod tests {
             "created_at": "2025-01-01T00:00:00Z",
             "updated_at": "2025-01-01T00:00:00Z",
             "missing_from_fs": false,
+            "has_multiple_files": false,
+            "has_file_on_disk": true,
             "merged_ra_metadata": null,
             "merged_screenshots": null,
             "siblings": null,
@@ -396,5 +402,7 @@ mod tests {
         assert_eq!(rom.path_cover_small, None);
         assert_eq!(rom.path_cover_large, None);
         assert_eq!(rom.revision, None);
+        assert!(rom.has_file_on_disk());
+        assert!(!rom.has_multiple_files());
     }
 }
