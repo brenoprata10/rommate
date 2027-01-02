@@ -10,7 +10,7 @@ use crate::{
     enums::error::Error,
     models::rom::Rom,
     services::{
-        config::ConfigService,
+        app_settings::AppSettingsService,
         file::FileService,
         rom_save::{
             backend::{SaveBackend, SaveDeleteTarget, SaveWriteTarget},
@@ -89,7 +89,7 @@ impl SaveBackend for GameCubeSaveBackend {
 }
 
 fn gamecube_card_dir(rom: &Rom) -> Result<PathBuf, Error> {
-    let root = ConfigService::get_rom_save_dir("ngc")?;
+    let root = AppSettingsService::get_rom_save_dir("ngc")?;
     gamecube_card_dir_in(&root, gamecube_title_id(rom)?)
 }
 

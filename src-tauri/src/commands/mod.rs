@@ -1,3 +1,4 @@
+pub mod app_settings;
 pub mod asset;
 pub mod auth;
 pub mod collection;

@@ -4,7 +4,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{enums::error::Error, models::downloaded_rom::DownloadedRom};
 
-use super::config::ConfigService;
+use super::app_settings::AppSettingsService;
 
 #[derive(Default)]
 pub struct InstalledRomScanService {
@@ -24,7 +24,7 @@ struct ScanRequest {
 
 impl InstalledRomScanService {
     pub async fn scan(&self, scan_id: String) -> Result<Option<Vec<DownloadedRom>>, Error> {
-        let download_directory = ConfigService::get_roms_dir()?;
+        let download_directory = AppSettingsService::get_roms_dir()?;
         let request = Arc::new(ScanRequest {
             id: scan_id,
             cancellation_token: CancellationToken::new(),

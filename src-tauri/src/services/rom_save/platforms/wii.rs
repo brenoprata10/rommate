@@ -14,7 +14,7 @@ use crate::{
     enums::error::Error,
     models::rom::Rom,
     services::{
-        config::ConfigService,
+        app_settings::AppSettingsService,
         rom_save::{
             backend::{SaveBackend, SaveDeleteTarget, SaveWriteTarget},
             common::invalid_save_file,
@@ -74,7 +74,7 @@ impl SaveBackend for WiiSaveBackend {
 }
 
 fn wii_save_root_and_dir(rom: &Rom) -> Result<(PathBuf, PathBuf), Error> {
-    let root = ConfigService::get_rom_save_dir("wii")?;
+    let root = AppSettingsService::get_rom_save_dir("wii")?;
     let directory = wii_save_dir_in(
         &root,
         rom.save_target

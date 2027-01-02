@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
 
+use commands::app_settings::{command_get_download_path, command_set_download_path};
 use commands::asset::command_get_asset;
 use commands::auth::{command_clear_persistent_login, command_store_persistent_login};
 use commands::collection::command_get_collections;
@@ -49,6 +50,11 @@ mod proxy;
 mod romm;
 mod services;
 
+fn initialize_app_settings(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    services::app_settings::AppSettingsService::initialize_store(app)?;
+    Ok(())
+}
+
 pub struct AppState {
     pub downloads: HashMap<String, DownloadControl>,
 }
@@ -63,6 +69,7 @@ pub fn run() {
         .manage(proxy_state.clone())
         .manage(InstalledRomScanService::default())
         .setup(move |app| {
+            initialize_app_settings(app.handle())?;
             let navigation_app = app.handle().clone();
             let new_window_app = app.handle().clone();
             let _main_window = tauri::WebviewWindowBuilder::new(
@@ -200,6 +207,8 @@ pub fn run() {
             command_get_sections,
             command_get_random_section,
             command_open_external_url,
+            command_get_download_path,
+            command_set_download_path,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

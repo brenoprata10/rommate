@@ -8,7 +8,7 @@ use std::{
 
 use crate::enums::error::Error;
 
-use super::config::ConfigService;
+use super::app_settings::AppSettingsService;
 
 pub struct FileService {}
 
@@ -18,7 +18,7 @@ impl FileService {
         platform_slug: String,
         is_multi_file: bool,
     ) -> Result<bool, Error> {
-        let download_directory = ConfigService::get_roms_dir()?;
+        let download_directory = AppSettingsService::get_roms_dir()?;
         is_downloaded_rom_from(
             &download_directory,
             &platform_slug,
@@ -32,7 +32,7 @@ impl FileService {
         platform_slug: String,
         is_multi_file: bool,
     ) -> Result<(), Error> {
-        let download_directory = ConfigService::get_roms_dir()?;
+        let download_directory = AppSettingsService::get_roms_dir()?;
         delete_downloaded_rom_from(
             &download_directory,
             &platform_slug,
@@ -64,7 +64,7 @@ impl FileService {
     }
 
     pub fn open_download_directory(platform_slug: Option<String>) -> Result<(), Error> {
-        let mut download_path = ConfigService::get_roms_dir()?;
+        let mut download_path = AppSettingsService::get_roms_dir()?;
         if let Some(platform_slug) = platform_slug {
             download_path.push(platform_slug);
         }

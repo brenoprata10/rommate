@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tauri_plugin_shell::ShellExt;
 
-use crate::{enums::error::Error, services::config::ConfigService};
+use crate::{enums::error::Error, services::app_settings::AppSettingsService};
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -96,7 +96,7 @@ impl RetroarchService {
     ) -> Self {
         let rommate_config_path = format!(
             "{}/rommate-config.cfg",
-            ConfigService::get_config_dir()
+            AppSettingsService::get_config_dir()
                 .expect("Config path must be available")
                 .display()
         );
@@ -305,13 +305,13 @@ impl RetroarchService {
 
     async fn create_config_file(&self) -> Result<(), Error> {
         // Create directories path if it does not exist
-        create_dir_all(ConfigService::get_config_dir()?)?;
+        create_dir_all(AppSettingsService::get_config_dir()?)?;
 
         let mut file = File::create(&self.rommate_config_path)?;
 
         let platform_path = &self.rom_platform_path;
-        let save_download_path = ConfigService::get_rom_save_dir(platform_path)?;
-        let state_download_path = ConfigService::get_rom_state_dir(platform_path)?;
+        let save_download_path = AppSettingsService::get_rom_save_dir(platform_path)?;
+        let state_download_path = AppSettingsService::get_rom_state_dir(platform_path)?;
 
         file.write_all(
             format!(
@@ -339,10 +339,14 @@ impl RetroarchService {
         let executable = self.emulator_executable();
         self.create_config_file().await?;
 
-        create_dir_all(ConfigService::get_rom_save_dir(&self.rom_platform_path)?)?;
-        create_dir_all(ConfigService::get_rom_state_dir(&self.rom_platform_path)?)?;
+        create_dir_all(AppSettingsService::get_rom_save_dir(
+            &self.rom_platform_path,
+        )?)?;
+        create_dir_all(AppSettingsService::get_rom_state_dir(
+            &self.rom_platform_path,
+        )?)?;
 
-        let download_dir = ConfigService::get_roms_dir()?;
+        let download_dir = AppSettingsService::get_roms_dir()?;
         let shell = app_handle.shell();
         let executable = executable.to_string_lossy().to_string();
         let core_path = self.core_path();

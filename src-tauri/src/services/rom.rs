@@ -11,7 +11,7 @@ use crate::{
 };
 
 use super::{
-    config::ConfigService,
+    app_settings::AppSettingsService,
     downloader::{DownloadControl, DownloaderService},
 };
 
@@ -281,7 +281,7 @@ impl RomService {
         let file_url = format!("/api/roms/{}/content/{}", rom.id, rom.fs_name);
         let file_directory = format!(
             "{}/{}",
-            ConfigService::get_roms_dir()?.display(),
+            AppSettingsService::get_roms_dir()?.display(),
             rom.platform_fs_slug
         );
         let file_path = format!("{file_directory}/{}", rom.download_file_name());

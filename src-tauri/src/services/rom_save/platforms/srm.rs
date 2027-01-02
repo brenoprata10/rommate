@@ -7,7 +7,7 @@ use crate::{
     enums::error::Error,
     models::rom::Rom,
     services::{
-        config::ConfigService,
+        app_settings::AppSettingsService,
         file::FileService,
         rom_save::{
             backend::{SaveBackend, SaveDeleteTarget, SaveWriteTarget},
@@ -22,8 +22,8 @@ pub struct SrmSaveBackend;
 #[async_trait]
 impl SaveBackend for SrmSaveBackend {
     async fn read_local_save_file(&self, rom: &Rom) -> Result<LocalSaveFile, Error> {
-        let save_dir = ConfigService::get_rom_save_dir(&rom.platform_fs_slug)?;
-        let screenshot_dir = ConfigService::get_rom_state_dir(&rom.platform_fs_slug)?;
+        let save_dir = AppSettingsService::get_rom_save_dir(&rom.platform_fs_slug)?;
+        let screenshot_dir = AppSettingsService::get_rom_state_dir(&rom.platform_fs_slug)?;
         if !save_dir.try_exists()? {
             return Err(Error::NotFound("SRM save file not found.".to_string()));
         }
@@ -66,7 +66,7 @@ impl SaveBackend for SrmSaveBackend {
         if !matches!(target, SaveWriteTarget::Srm) {
             return Err(invalid_save_file("Invalid save target for SRM backend."));
         }
-        let path = ConfigService::get_rom_save_dir(&rom.platform_fs_slug)?
+        let path = AppSettingsService::get_rom_save_dir(&rom.platform_fs_slug)?
             .join(format!("{}.srm", rom.fs_name_no_ext.trim()));
         let directory = path
             .parent()
@@ -83,7 +83,7 @@ impl SaveBackend for SrmSaveBackend {
         if !matches!(target, SaveDeleteTarget::Srm) {
             return Err(invalid_save_file("Invalid save target for SRM backend."));
         }
-        let path = ConfigService::get_rom_save_dir(&rom.platform_fs_slug)?
+        let path = AppSettingsService::get_rom_save_dir(&rom.platform_fs_slug)?
             .join(format!("{}.srm", rom.fs_name_no_ext.trim()));
         remove_save_file(path)
     }

@@ -1,5 +1,5 @@
+pub mod app_settings;
 pub mod collection;
-pub mod config;
 pub mod downloader;
 pub mod external_link;
 pub mod file;
